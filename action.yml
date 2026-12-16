@@ -1,0 +1,27 @@
+name: Deploy to Flowstack
+description: Build your app, bundle API routes, and deploy using GitHub OIDC.
+author: Flowstack
+inputs:
+  build-command:
+    description: Build command; defaults to the detected package manager's build script, if present.
+    required: false
+  output-dir:
+    description: Static output directory, relative to working-directory; defaults to framework detection.
+    required: false
+  api-url:
+    description: Flowstack deploy API base URL.
+    required: false
+    default: https://api.flowstack.build
+  working-directory:
+    description: App directory relative to the checked-out repository.
+    required: false
+    default: .
+outputs:
+  url:
+    description: The deployed app's URL.
+runs:
+  using: node24
+  main: dist/index.js
+branding:
+  icon: upload-cloud
+  color: blue
