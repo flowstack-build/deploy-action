@@ -55,10 +55,15 @@ empty when a run removes a preview.
   `build` script if there is one.
 - Output folder: Vite or Astro `dist`, Next.js static export `out`, a `public`
   folder, or an `index.html` at the repo root.
+  If your build also writes a page to `dist`, `build` or `out`, the deploy asks you to
+  choose with `output-dir`. A root `index.html` cannot load files from `src/`; put the
+  page and its files in `public/`.
 - API routes: `api/hello.ts` serves `/api/hello`, and `api/users/[id].ts` serves
   `/api/users/:id` with the value on `request.params.id`. Each file exports a
   default handler `(request, env, ctx) => Response`. Everything else is served
   from your static files.
+- Only `.ts` and `.js` files become routes. Code outside the handler also runs once
+  during the deploy, so do not call `fetch`, set timers or create random values there.
 
 ## Keys and settings for API routes
 
