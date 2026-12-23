@@ -49,12 +49,33 @@ jobs:
 The deployed URL appears in the job summary and as the step output `url`, which is
 empty when a run removes a preview.
 
+## Bringing an existing app
+
+Add the workflow file and push a branch first. It gets its own preview, and your old host keeps
+running. Flowstack serves your built static files and runs the routes in `api/`. It does not run a
+framework's server.
+
+- Vite, Create React App, static Astro and plain HTML work as they are.
+- Next.js needs `output: 'export'`, without `cacheComponents` and `partialPrefetching`. Move
+  `app/api/x/route.ts` to `api/x.ts`.
+- SvelteKit needs `@sveltejs/adapter-static` with `fallback: 'index.html'` and `ssr = false`.
+  React Router needs `ssr: false`. Nuxt needs `nuxt generate`.
+- In a monorepo, set `working-directory` to the app's folder.
+- Vercel routes must return a `Response` in place of calling `res`.
+- Set variables again: `FLOWSTACK_ENV_NAME` for routes, and the plain name, such as `VITE_API_URL`,
+  for the build.
+
+A page that loaded prices on a server now shows those from the moment it was built. Load them in
+the browser or from an `api/` route. Rewrites, redirects, headers and a custom 404 page have no
+effect.
+
 ## What it detects
 
 - Package manager from your lockfile (Yarn, pnpm, npm or Bun), then runs your
   `build` script if there is one.
-- Output folder: Vite or Astro `dist`, Next.js static export `out`, a `public`
-  folder, or an `index.html` at the repo root.
+- Output folder: Vite, Astro and Vue CLI `dist`, Next.js `out`, SvelteKit and Create React
+  App `build`, React Router `build/client`, Nuxt `.output/public`, a `public` folder, or an
+  `index.html` at the repo root.
   If your build also writes a page to `dist`, `build` or `out`, the deploy asks you to
   choose with `output-dir`. A root `index.html` cannot load files from `src/`; put the
   page and its files in `public/`.
