@@ -7,6 +7,8 @@ the deploy comes from.
 
 - Pushes to `master` or `main` go live at `https://<repo>.flowstack.build`.
 - Other branches get a preview at `https://<repo>--<branch>.flowstack.build`.
+- Deleting a branch removes its preview, once this workflow file is on your
+  default branch.
 
 ## Setup
 
@@ -18,6 +20,8 @@ name: Deploy to Flowstack
 on:
   push:
     branches: ['**']
+  # Removes a branch's preview when the branch is deleted.
+  delete:
 
 permissions:
   contents: read
@@ -28,7 +32,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        if: github.event_name != 'delete'
       - uses: actions/setup-node@v7
+        if: github.event_name != 'delete'
         with:
           node-version: '24'
           package-manager-cache: false
@@ -36,7 +42,8 @@ jobs:
         id: deploy
 ```
 
-The deployed URL appears in the job summary and as the step output `url`.
+The deployed URL appears in the job summary and as the step output `url`, which is
+empty when a run removes a preview.
 
 ## What it detects
 

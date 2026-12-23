@@ -1,5 +1,5 @@
 name: Deploy to Flowstack
-description: Build your app, bundle API routes, and deploy using GitHub OIDC.
+description: Build your app, bundle API routes, and deploy using GitHub OIDC. On a delete event, remove the deleted branch's preview.
 author: Flowstack
 inputs:
   build-command:
@@ -18,7 +18,7 @@ inputs:
     default: .
 outputs:
   url:
-    description: The deployed app's URL.
+    description: The deployed app's URL. Empty when nothing was deployed.
 runs:
   using: node24
   main: dist/index.js
