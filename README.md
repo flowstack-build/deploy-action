@@ -67,7 +67,10 @@ framework's server.
   for the build.
 
 A page that loaded prices on a server now shows those from the moment it was built. Load them in
-the browser or from an `api/` route. Rewrites, redirects and headers have no effect.
+the browser or from an `api/` route.
+
+Rewrites, redirects and headers in `vercel.json` and `netlify.toml` have no effect. Move them to
+[`_redirects` and `_headers`](#redirects-and-headers).
 
 ## What it detects
 
@@ -83,12 +86,43 @@ the browser or from an `api/` route. Rewrites, redirects and headers have no eff
   `/api/users/:id` with the value on `request.params.id`. Each file exports a
   default handler `(request, env, ctx) => Response`. Everything else is served
   from your static files.
-- Unknown addresses: your `404.html` if you have one, otherwise your home page, so that
+- Unknown addresses: your `404.html` if you have one and `_redirects` does not say otherwise, otherwise your home page, so that
   client-side routers work. An unknown address under `/api/` answers 404 with JSON.
 - A route that crashes answers 500 with JSON. A preview includes the error message and the
   stack, which anyone with its address can read. The live app never shows them.
 - Only `.ts` and `.js` files become routes. Code outside the handler also runs once
   during the deploy, so do not call `fetch`, set timers or create random values there.
+
+## Redirects and headers
+
+Put a file called `_redirects` or `_headers` where your build copies it to the root of the static
+output: usually `public/`, or `static/` in SvelteKit. Neither file is served.
+
+```txt
+# _redirects: from, to, status (302 if left out)
+/old /new 301
+/coin/* /coin 200
+```
+
+```txt
+# _headers
+/*
+  X-Frame-Options: DENY
+```
+
+The syntax and limits are Cloudflare's, for
+[redirects](https://developers.cloudflare.com/workers/static-assets/redirects/) and
+[headers](https://developers.cloudflare.com/workers/static-assets/headers/).
+
+- An invalid rule fails the deploy, and your live version stays. The log names the line. Typical
+  causes are `301!`, conditions such as `Country=us`, status 404, and a 200 rule to another host.
+- A redirect also applies where a file exists.
+- `/* /index.html 200` works: files are still served, and every other address gets your home page.
+- Both files apply to static files only. A route in `api/` sets its own headers, and a 200 rule
+  cannot call one.
+- Do not set a long `max-age` or `immutable` for a whole folder such as `/assets/*`. The rule also
+  applies to the answer for a missing file, so a visitor could keep a wrong page in place of a
+  script.
 
 ## Keys and settings for API routes
 
@@ -111,6 +145,7 @@ Store the value first, with `gh secret set DATA_API_KEY`. The route reads it as
 - Never store a trader's exchange keys here.
 - Every deploy sends the full list. A changed secret, or a line you remove, takes effect
   with the next deploy.
+- The deploy warns about a variable that a route reads and the workflow does not set.
 - An empty value fails the deploy, because that is what GitHub gives for a secret that
   does not exist. Dependabot's branches cannot read your secrets, so their deploys fail.
 - Names use letters, numbers and underscores, and start with a letter. `ASSETS` is
