@@ -6,7 +6,8 @@ deploys it. No deploy secret is needed: GitHub's OIDC token proves which repo
 the deploy comes from.
 
 - Pushes to `master` or `main` go live at `https://<repo>.flowstack.build`.
-- Other branches get a preview at `https://<repo>--<branch>.flowstack.build`.
+- Other branches get a preview at `https://<repo>--<branch>.flowstack.build`. Long branch
+  names are shortened, so take the address from the deploy.
 - Deleting a branch removes its preview, once this workflow file is on your
   default branch.
 
@@ -66,8 +67,7 @@ framework's server.
   for the build.
 
 A page that loaded prices on a server now shows those from the moment it was built. Load them in
-the browser or from an `api/` route. Rewrites, redirects, headers and a custom 404 page have no
-effect.
+the browser or from an `api/` route. Rewrites, redirects and headers have no effect.
 
 ## What it detects
 
@@ -83,6 +83,10 @@ effect.
   `/api/users/:id` with the value on `request.params.id`. Each file exports a
   default handler `(request, env, ctx) => Response`. Everything else is served
   from your static files.
+- Unknown addresses: your `404.html` if you have one, otherwise your home page, so that
+  client-side routers work. An unknown address under `/api/` answers 404 with JSON.
+- A route that crashes answers 500 with JSON. A preview includes the error message and the
+  stack, which anyone with its address can read. The live app never shows them.
 - Only `.ts` and `.js` files become routes. Code outside the handler also runs once
   during the deploy, so do not call `fetch`, set timers or create random values there.
 
