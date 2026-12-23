@@ -27,6 +27,10 @@ permissions:
   contents: read
   id-token: write
 
+# One run per branch at a time, so the newest push is the one that stays live.
+concurrency:
+  group: flowstack-${{ github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref) || github.ref }}
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
