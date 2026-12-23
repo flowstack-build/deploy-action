@@ -60,6 +60,34 @@ empty when a run removes a preview.
   default handler `(request, env, ctx) => Response`. Everything else is served
   from your static files.
 
+## Keys and settings for API routes
+
+Give your `api/` routes a key or a setting by listing it in the `env:` of the deploy
+step, with the prefix `FLOWSTACK_ENV_`:
+
+```yaml
+      - uses: flowstack-build/deploy-action@v1
+        id: deploy
+        env:
+          FLOWSTACK_ENV_DATA_API_KEY: ${{ secrets.DATA_API_KEY }}
+```
+
+Store the value first, with `gh secret set DATA_API_KEY`. The route reads it as
+`env.DATA_API_KEY`.
+
+- Only `api/` routes can read these. Never put a key in page code, which is public.
+- Your app is public, so anyone can call a route that uses a paid key. Let the route
+  make only the requests your app needs, and set a spending limit at the provider.
+- Never store a trader's exchange keys here.
+- Every deploy sends the full list. A changed secret, or a line you remove, takes effect
+  with the next deploy.
+- An empty value fails the deploy, because that is what GitHub gives for a secret that
+  does not exist. Dependabot's branches cannot read your secrets, so their deploys fail.
+- Names use letters, numbers and underscores, and start with a letter. `ASSETS` is
+  reserved. An app can have 64 variables of up to 5 KB each.
+- The action logs the names, never the values. GitHub masks secrets in the log, but
+  prints a value that you write directly in the workflow file.
+
 ## Inputs
 
 All optional.
