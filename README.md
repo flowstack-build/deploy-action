@@ -342,6 +342,21 @@ Store the value first, with `gh secret set DATA_API_KEY`. The route reads it as
 - The action logs the names, never the values. GitHub masks secrets in the log, but
   prints a value that you write directly in the workflow file.
 
+## The app's log
+
+What routes, an app's [server](#apps-with-a-server) and scheduled jobs write with `console` is kept for seven days, and so is the reason of every crash. This needs no setup.
+The Flowstack CLI reads it, with `flowstack logs` in the app's folder. The CLI is not on npm yet.
+
+- **Only people who can write to the repository can read it.** For that, the CLI creates a branch called `flowstack-logs-…` about twice a day, and deletes it seconds later. Its run deploys nothing.
+  Other workflows and hosts that react to every branch see it too.
+- Each kind of error is kept once, with its count, first and last time and commit. Of other requests that log something, the last 200 are kept. An answer with HTTP 5xx is noted even if the app logged nothing.
+- Of a request, the log has the method, path and status, and nothing else that the visitor sent, unless the app logs it. Do not log personal data.
+- **Values of variables are hidden** if they have 8 characters or more, and so is what follows `Bearer` or `Basic`. This recognizes only the whole value: never log a key on purpose.
+- At most 50 lines of 2,000 characters per request, and about 5 requests a minute with errors and 5 with other lines. An app that logs more loses the rest, and its log says so.
+- Lines appear a few seconds after the answer. Those of a WebSocket, or of a stream that is filled while the visitor reads it, wait for the next request and can get lost.
+- When a request uses up its CPU time or memory, the log says that it stopped, but not what it logged before.
+- The visitor never waits for the log. If it cannot be reached, the lines are lost and the app goes on.
+
 ## Scheduled jobs
 
 The live app can call its own routes on a schedule, for example for a price alert. List the jobs in
