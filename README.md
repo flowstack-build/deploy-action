@@ -326,6 +326,13 @@ An app with a `netlify.toml` or a folder `netlify/functions` deploys with the sa
   with the same headers.
 - `caches.default` and `caches.open()` work in routes. In a server they hold nothing.
 - The caches of an app start empty after each deploy.
+- **One request can send only a limited number of requests to other servers:** 50 today (December 2026). All later ones fail with
+  `Too many subrequests`. Redirects, connections to databases and `caches` count too. This is
+  [Cloudflare's limit](https://developers.cloudflare.com/workers/platform/limits/#subrequests), and it does not exist on your computer. The app's log says when a
+  request reached it, also if the app catches the errors. Ask for several items at once, such as all prices in one request.
+- **Outside of functions, the clock shows 1970,** because
+  [Cloudflare's clock](https://developers.cloudflare.com/workers/reference/security-model/#step-1-disallow-timers-and-multi-threading) stands still until there is a request. Read the time
+  inside the function that answers. The deploy warns with file and line if a file in `api/`, or one of the app's own that it imports, does not.
 
 ## Redirects and headers
 
@@ -431,6 +438,9 @@ The Flowstack CLI reads it, with `flowstack logs` in the app's folder. The CLI i
 - Each kind of error is kept once, with its count, first and last time and commit. Of other requests that log something, the last 200 are kept. An answer with HTTP 5xx is noted even if the app logged nothing.
 - Of a request, the log has the method, path and status, and nothing else that the visitor sent, unless the app logs it. Do not log personal data.
 - **Values of variables are hidden** if they have 8 characters or more, and so are the headers `authorization`, `cookie` and `set-cookie`, and what follows `Bearer` or `Basic`. This recognizes only the whole value: never log a key on purpose.
+- **Stack traces name the app's own files and lines,** such as `api/prices.ts:12`, and of a package only the file. For this, the app's Worker holds a table with names of files and line numbers,
+  but no code. Nobody can load it from the app's address, and a visitor of the live app sees no stack at all. Of a server that a framework built, the files are those of the build.
+- Every run of a [scheduled job](#scheduled-jobs) is counted, also one that logged nothing.
 - At most 50 lines of 2,000 characters per request, and about 5 requests a minute with errors and 5 with other lines. An app that logs more loses the rest, and its log says so.
 - Lines appear a few seconds after the answer. Those of a WebSocket, or of a stream that is filled while the visitor reads it, wait for the next request and can get lost.
 - When a request uses up its CPU time or memory, the log says that it stopped, but not what it logged before.
@@ -463,8 +473,8 @@ export default async function handler(request: Request, env: Record<string, stri
   one of day of the month and day of the week.
 - A run is one `GET` request. It must answer within 30 seconds, and a failed run is not repeated.
 - A run can be late or missing. Do not use a job for something that must happen on time.
-- The log of a live deploy shows the last five runs of each job. To see newer ones, run the latest
-  deploy again.
+- [The app's log](#the-apps-log) counts every run of each job: how often it answered with which HTTP status, and when first
+  and last. A job does not have to log that it ran. The log of a live deploy also shows the last five runs.
 - Remove a job from `vercel.json` to stop it with the next deploy.
 
 ## Inputs
