@@ -79,7 +79,11 @@ running. Flowstack serves your built static files, runs the routes in `api/`, an
   `routes` have no effect, and `vercel.ts` is not read.
 - Functions, redirects, headers and build settings for Netlify [work too](#apps-from-netlify).
 - A `middleware.ts` next to `package.json` does not run, except in Next.js. The log warns, because
-  pages that it protects are public here. Check the visitor in the routes in `api/` instead.
+  pages that it protects are public here. Check the visitor in the routes in `api/` instead. One that asks
+  for a password fails the deploy.
+- Safari and iPhones do not play videos that are files of the app. They ask for parts of a file, and always get
+  all of it. Load a short video first, as in `video.src = URL.createObjectURL(await (await fetch('/a.mp4')).blob())`,
+  and put a long one on a video host. The log warns about videos.
 
 ## Apps with a server
 
@@ -180,7 +184,7 @@ any error. Keep orders, positions, balances and users in a database. The log nam
 | Files on disk: `fs.writeFile`, uploads with `multer({ dest })`, files of the repository | Warning | A database, a storage service, or `import` for a file of the app |
 | Compiled packages: `bcrypt`, `sharp` | Warning. Only what uses them fails | `bcryptjs` |
 | `better-sqlite3`, `sqlite3`, `lowdb` | **Refused**, because all data would be lost | Postgres |
-| `express-basic-auth` in an app with a page | **Refused**, because the page would be public | Protect the routes only |
+| A password before the page: `express-basic-auth`, `http-auth`, `hono/basic-auth` and similar | **Refused**, because the page would be public | Protect the routes only |
 | Fastify, `@hono/node-server` | **Refused**, because they do not work on Cloudflare in this form | Express, or Hono in `api/` |
 
 - **A route that throws without `next(error)`** in Express 4 answers HTTP 500 here. In Node it would never answer, or end the whole process.
@@ -235,6 +239,7 @@ An app with a `netlify.toml` or a folder `netlify/functions` deploys with the sa
   such as a country or a role, settings for one `context`, `included_files`, and functions in Go or Python.
   An edge function or a role that protected a page no longer does.
 - **`Basic-Auth` in `netlify.toml` or `_headers` is refused,** because the pages that it protects would be public.
+  So is a redirect with `Role=` and `force = true` in front of files that exist.
 - Functions cannot read files of the repository while they run. Import them instead.
 
 ## What it detects
@@ -266,7 +271,9 @@ An app with a `netlify.toml` or a folder `netlify/functions` deploys with the sa
 - `fetch()` sends `User-Agent: node`, as Node does, unless your code sets one. Some APIs answer 403 without it.
 - `axios`, `cross-fetch`, `form-data`, `iconv-lite`, `node-fetch` and `stripe` work in routes as they do in Node,
   including `stripe.webhooks.constructEvent()` and answers as a `Buffer`. `undici` does not run: use `fetch()`.
-- `http-proxy-middleware` works in a route that calls it: `export default (req, res) => proxy(req, res)`. A
+- Node's modules come before packages of the same name, as in Node: `buffer` is Node's own, also if the npm package
+  is installed, as with `@solana/web3.js`. `buffer/` is the package.
+- `http-proxy-middleware` works in a route, as `export default createProxyMiddleware({ ... })` or called by a function. A
   [rewrite](#rules-in-verceljson) to another host needs no code.
 - `fetch()` always asks the source, unless your code passes `cacheTtl`, `cacheTtlByStatus` or `cacheEverything`
   in `cf`, such as `fetch(url, { cf: { cacheTtl: 60 } })`. Then a `GET` answer is kept for that long, for requests
@@ -359,7 +366,8 @@ Store the value first, with `gh secret set DATA_API_KEY`. The route reads it as
 - Never store a trader's exchange keys here.
 - Every deploy sends the full list. A changed secret, or a line you remove, takes effect
   with the next deploy.
-- The deploy warns about a variable that a route reads and the workflow does not set.
+- The deploy warns about a variable that your code needs and the workflow does not set. A default, such as
+  `env.LIMIT ?? 10`, or a check, such as `if (env.DEBUG)`, gives no warning.
 - An empty value fails the deploy, because that is what GitHub gives for a secret that
   does not exist. Dependabot's branches cannot read your secrets, so their deploys fail.
 - Names use letters, numbers and underscores, and start with a letter. `ASSETS` is
