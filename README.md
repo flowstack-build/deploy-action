@@ -74,7 +74,9 @@ running. Flowstack serves your built static files, runs the routes in `api/`, an
   such as `VITE_API_URL`, for the build.
 - `rewrites`, `redirects` and `headers` in `vercel.json` [work here too](#rules-in-verceljson). Its older
   `routes` have no effect, and neither do the rules in `netlify.toml`: move those to
-  [`_redirects` and `_headers`](#redirects-and-headers).
+  [`_redirects` and `_headers`](#redirects-and-headers). `vercel.ts` is not read.
+- A `middleware.ts` next to `package.json` does not run, except in Next.js. The log warns, because
+  pages that it protects are public here. Check the visitor in the routes in `api/` instead.
 
 ## Apps with a server
 
@@ -139,7 +141,7 @@ These forms of a file in `api/` work, in `.ts` and `.js`:
   `req.query`, `req.cookies`, `req.body`, `res.status`, `res.json`, `res.send` and `res.redirect`.
 - `export default allowCors(handler)`, if the function that the wrapper returns uses `res`.
 - `export default app`, with `const app = express()`. In an `index` file, the app also gets every
-  address below its folder.
+  address below its folder that no other file and no rewrite answers.
 - `export function GET(request)`, `POST` and so on.
 - `export default { fetch }`, and any function that returns a `Response`. Use this for new routes.
 
@@ -151,8 +153,8 @@ What to know:
 - A route that ends without an answer gives HTTP 500 after 30 seconds.
 - Helper files in `api/` need a name that starts with `_`, or no default export.
 - To send several addresses to one route or Express app, use a [rewrite](#rules-in-verceljson) in `vercel.json`.
-- Not available: reading files of the repository while a route runs, `express.static`, a headless
-  browser, `api/[...path].ts`, and routes in `.mjs` or `.tsx` files.
+- Not available: reading files of the repository while a route runs, `express.static`, packages that
+  write code while they run, such as `ejs`, a headless browser, `api/[...path].ts`, and routes in `.mjs` or `.tsx` files.
 
 ## What it detects
 
@@ -234,6 +236,9 @@ routes, then the first rewrite that matches.
 - Headers also apply to routes and to pages of your app's server. What a route sets itself wins, and among
   rules the last one wins.
 - Your own `_redirects` and `_headers` win over `vercel.json`.
+- With a page `stock.html`, a rewrite for `/stock` never applies, because pages are served without `.html`.
+- A redirect whose destination has a query drops the visitor's own query.
+- An error never gets the long cache time of a rule.
 - A rule that cannot work is left out, and the log says why and what to do instead: `has`, `missing`, rewrites to
   a service, and patterns such as `/:year(\\d{4})` in a redirect or a rewrite to a file.
 - With a rewrite to a route or another host, an address without a file is answered from Tokyo, which takes longer
