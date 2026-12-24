@@ -89,8 +89,8 @@ and the app's server."
   not a file, also unknown addresses.
 - The server reads [`FLOWSTACK_ENV_` variables](#keys-and-settings-for-api-routes) as
   `process.env.NAME`, or in the framework's own way for Cloudflare. The build cannot see them.
-- Nothing is cached between requests: the Cache API is empty, and `fetch()` asks the source, unless
-  the code passes a cache option in `cf`.
+- The Cache API is empty, and `fetch()` asks the source, unless the code passes a
+  [time in `cf`](#fetch-packages-and-caches).
 - Browsers never get a lifetime that is meant for a shared cache: `s-maxage` without `max-age` becomes
   `public, max-age=0, must-revalidate`, as on Vercel.
 - For about a minute after a deploy, some requests can still get the previous version.
@@ -148,8 +148,10 @@ These forms of a file in `api/` work, in `.ts` and `.js`:
 What to know:
 
 - Set the variables again, as [below](#keys-and-settings-for-api-routes). Read them from `process.env`.
-- If the deploy cannot tell whether a route needs `res`, the log warns. Export the `(req, res)`
-  function itself to be sure.
+- If the code does not show whether a route needs `res`, such as `export default withAuth(handler)`, the
+  route gets `(req, res)` in an app made for Vercel: with `@vercel/node` in `package.json`, settings such as
+  `functions` in `vercel.json`, or another route that clearly uses `res`. In any other app the log warns.
+  Export the `(req, res)` function itself to be sure.
 - A route that ends without an answer gives HTTP 500 after 30 seconds.
 - Helper files in `api/` need a name that starts with `_`, or no default export.
 - To send several addresses to one route or Express app, use a [rewrite](#rules-in-verceljson) in `vercel.json`.
@@ -179,6 +181,19 @@ What to know:
 - `s-maxage` never reaches the browser, because there is no shared cache. Use `max-age` if a browser should keep an answer.
 - Only `.ts` and `.js` files become routes. Code outside the handler also runs once
   during the deploy, so do not call `fetch`, set timers or create random values there.
+
+## `fetch()`, packages and caches
+
+- `fetch()` sends `User-Agent: node`, as Node does, unless your code sets one. Some APIs answer 403 without it.
+- `axios`, `cross-fetch`, `form-data`, `iconv-lite`, `node-fetch` and `stripe` work in routes as they do in Node,
+  including `stripe.webhooks.constructEvent()` and answers as a `Buffer`. `undici` does not run: use `fetch()`.
+- `http-proxy-middleware` works in a route that calls it: `export default (req, res) => proxy(req, res)`. A
+  [rewrite](#rules-in-verceljson) to another host needs no code.
+- `fetch()` always asks the source, unless your code passes `cacheTtl`, `cacheTtlByStatus` or `cacheEverything`
+  in `cf`, such as `fetch(url, { cf: { cacheTtl: 60 } })`. Then a `GET` answer is kept for that long, for requests
+  with the same headers.
+- `caches.default` and `caches.open()` work in routes. In a server they hold nothing.
+- The caches of an app start empty after each deploy.
 
 ## Redirects and headers
 
