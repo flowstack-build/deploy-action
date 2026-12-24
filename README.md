@@ -65,16 +65,25 @@ running. Flowstack serves your built static files, runs the routes in `api/`, an
 - Vite, Create React App, static Astro, SvelteKit, Nuxt and plain HTML normally work as they are.
 - A Vite page with its own Express server, as Replit and other AI builders make it, [works](#apps-with-their-own-server) if
   `npm start` runs the server and its data is in a database.
-- Next.js needs version 15.5.31, 16.5.2 or newer.
+- Next.js works as it is. A version older than 15.5.31 or 16.5.2 has known security holes, so the deploy builds it with one of
+  these, and warns until the app has the newer version itself. From 14 to 15 is a new major version: look at each page. If the
+  build then fails, `npx @next/codemod upgrade` changes the code that needs it.
 - Astro pages that need a server need `astro add cloudflare`.
 - React Router and TanStack Start normally work as they are. An app with its own server, such as
   Express, must drop it.
 - SvelteKit with Yarn needs `yarn add --dev @sveltejs/adapter-cloudflare wrangler`.
-- In a monorepo, set `working-directory` to the app's folder.
+- A monorepo works as it is if one folder has a page and the root has neither an app nor a build script. Otherwise set
+  `working-directory` to the app's folder.
+- A page built for a folder on GitHub Pages, such as `/prices/`, is at `/prices/` here too, and the home address leads there.
+  Remove `base`, `basePath` or `homepage` to have it at the home address.
 - Routes from Vercel, and Express apps in `api/`, [work as they are](#routes-from-vercel-and-express).
 - Cron jobs in `vercel.json` [run here too](#scheduled-jobs).
 - Set variables again: `FLOWSTACK_ENV_NAME` for routes and the app's server, and the plain name,
-  such as `VITE_API_URL`, for the build.
+  such as `VITE_API_URL`, for the build. The deploy names those that the code reads and nothing sets. If the build of a
+  framework with a server fails because it needs a server's variable, a placeholder under the plain name is mostly enough.
+- The deploy warns if the page asks for data that nothing here answers: addresses that only the development server passes on,
+  requests to `/api/...` in an app without code for a server, and addresses on `localhost`. It names folders that look like
+  the server that is left out.
 - `rewrites`, `redirects` and `headers` in `vercel.json` [work here too](#rules-in-verceljson). Its older
   `routes` have no effect, and `vercel.ts` is not read.
 - Functions, redirects, headers and build settings for Netlify [work too](#apps-from-netlify).
@@ -103,8 +112,7 @@ and the app's server."
 - For about a minute after a deploy, some requests can still get the previous version.
 - An exchange may refuse a call from the server now and then, because many Cloudflare customers share
   its IP addresses. Try once more when you get status 429, or load prices in the browser.
-- Databases over the network work, with `pg`, `postgres`, `drizzle-orm`, `mysql2` (with
-  `disableEval: true`) and `@neondatabase/serverless`. Open the connection inside the request.
+- [Databases](#databases) over the network work.
 - Compiled packages such as `better-sqlite3` and `sharp` do not work, and code cannot read files of
   the repository while it runs. Import them instead. The log warns about most cases.
 - Variables outside of functions are no storage: all visitors of one server share them, and they can
@@ -165,11 +173,10 @@ The log then says "The start script runs a server of the app's own", with the na
 | --- | --- |
 | Express 4 and 5, Koa, `node:http` | `listen()` with any port. An app that is only exported works too |
 | Asynchronous work before `listen()`, also `await` outside of functions | Up to 25 seconds. If it fails, each route answers with the reason, and after 5 seconds the next request tries again. Pages still open, without their data |
-| `pg`, `postgres`, `@neondatabase/serverless`, `mysql2`, also with `drizzle-orm` | **Keep the one pool that the app has.** Each request gets its own connections behind it, at most five, which close soon after. That costs a new connection per request |
-| `express-session` with `connect-pg-simple`, `passport`, `bcryptjs`, `jsonwebtoken`, `cors`, `helmet`, `compression`, tRPC | |
+| [Databases](#databases) over the network | **Keep the one pool or client that the app has** |
+| `express-session` with `connect-pg-simple`, `connect-redis` or `connect-mongo`, `passport`, `bcryptjs`, `jsonwebtoken`, `cors`, `helmet`, `compression`, tRPC | |
 | `EventSource` streams, and work after the answer | The work can go on for 20 seconds |
 
-`mysql2` was only tried with a stand-in for a MySQL server.
 
 **Data in memory gets lost. This is the most dangerous difference for a trading app.** A server runs in many copies at once: 40 requests to a
 test app were answered by 13 copies. An order in a `Map`, an array or `MemStorage` is there for one request and missing for the next, without
@@ -181,7 +188,8 @@ any error. Keep orders, positions, balances and users in a database. The log nam
 | Logins in memory: `express-session` without a `store`, or `memorystore` | Warning. Visitors are logged out at random | `connect-pg-simple` |
 | `setInterval`, `node-cron`, and bots that run all the time | Warning. They stop about 20 seconds after a request, so a price or an alert stands still | [Scheduled jobs](#scheduled-jobs), or load prices when a visitor asks |
 | WebSocket servers: `ws`, `socket.io` | Warning. The rest works, and a page that connects gets HTTP 501 | Connect the page to the exchange's own WebSocket, or ask a route every few seconds |
-| One connection for all requests: `new pg.Client()`, `mongoose`, `redis`, a stream from an exchange | Warning. A later request waits for it without an answer, and gets HTTP 500 after 100 seconds | A pool, or a connection inside the request |
+| One connection for all requests that is no [database](#databases), such as a stream from an exchange, `bullmq` or `kafkajs` | Warning. A later request waits for it without an answer, and gets HTTP 500 after 100 seconds | A connection inside the request |
+| Messages from a database: `subscribe` of Redis, `LISTEN` of Postgres | Warning. They stop soon after the request that asked for them | A page that asks a route every few seconds |
 | Files on disk: `fs.writeFile`, uploads with `multer({ dest })`, files of the repository | Warning | A database, a storage service, or `import` for a file of the app |
 | Compiled packages: `bcrypt`, `sharp` | Warning. Only what uses them fails | `bcryptjs` |
 | `better-sqlite3`, `sqlite3`, `lowdb` | **Refused**, because all data would be lost | Postgres |
@@ -192,6 +200,40 @@ any error. Keep orders, positions, balances and users in a database. The log nam
 - **A route that throws without `next(error)`** in Express 4 answers HTTP 500 here. In Node it would never answer, or end the whole process.
 - `process.exit()` ends only the request that calls it.
 - Rate limits in memory, such as those of `express-rate-limit`, count in each copy alone, so they let more through.
+
+## Databases
+
+Flowstack has no database of its own yet. An app uses one over the network, with its address in
+[`FLOWSTACK_ENV_DATABASE_URL`](#keys-and-settings-for-api-routes). This holds for routes in `api/`, functions for Netlify, an app's own server and
+the server of a framework alike.
+
+**Write the code as for Node: one client or pool for the whole app, outside of the routes.** On Cloudflare a connection belongs to the request
+that opened it, and any other request that uses it never gets an answer. So the deploy changes the packages below, and only them: each request gets
+connections of its own behind the one object of the app, at most five, or three for each server of MongoDB. They close by themselves soon after they were used.
+
+| Package | Works | Notes |
+| --- | --- | --- |
+| `pg`, `postgres`, `drizzle-orm`, `kysely`, `typeorm` | Yes | Also transactions, and `new pg.Client()` for the whole app |
+| `mysql2`, also `mysql2/promise` | Yes | The deploy sets `disableEval: true`, which it needs here |
+| `@neondatabase/serverless`, `@vercel/postgres` | Yes | Over HTTP and WebSocket. A `webSocketConstructor` that the app sets has no effect, because Workers have their own |
+| `@prisma/client` 6 and 7 | **With a driver adapter** | Such as `@prisma/adapter-pg`. Without one, every query fails, and the log names the file |
+| `knex`, `sequelize` | Yes | Sequelize needs `dialectModule: pg` |
+| `mongodb`, `mongoose` | Yes | Also with three servers, and transactions |
+| `ioredis`, `redis` | Yes | Not `subscribe` for longer than the request. Queues such as `bullmq` need a process that always runs |
+| `@upstash/redis`, `@supabase/supabase-js` | Yes | They use HTTP, so nothing changes |
+| `better-sqlite3`, `sqlite3`, `lowdb` | No | They keep data in a file, and there is no disk |
+
+- **Every request connects anew,** which takes a few round trips to the database. Routes run in Tokyo, so a database there answers fastest.
+  A pooler in front of it, as Neon and Supabase have, keeps many visitors from using up its connections.
+- **Tried on December 24, 2026:** against distant public databases with `pg` 8.23, `postgres` 3.4, `drizzle-orm` 0.45, `knex` 3.3, `@prisma/client` 7.10 and
+  `mysql2` 3.27. Only against local servers, made slow, with `kysely` 0.29, `typeorm` 1.1, `sequelize` 6.37, `mongodb` 7.10, `mongoose` 9.13,
+  `ioredis` 5.11, `redis` 5.12 and `@prisma/client` 6.19. Only against stand-ins for their HTTP and WebSocket interfaces with
+  `@neondatabase/serverless` 1.2, `@vercel/postgres` 0.10, `@upstash/redis` 1.41 and `@supabase/supabase-js` 2.121.
+- **Cloudflare checks the certificate of an encrypted connection,** and only accepts one of a public authority. `rejectUnauthorized: false`
+  changes nothing. Neon and MongoDB Atlas have such certificates. Supabase, Amazon RDS, Heroku and others sign their own, so with `ssl` or
+  `sslmode=require` every query fails, and the error says why. The ways out: `@supabase/supabase-js` for Supabase, which uses HTTPS, or a
+  database with a public certificate. Without `ssl` some of them let an app in, but then its password and data travel unprotected.
+- If a new version of a package is built in another way, the log says that Flowstack does not know it.
 
 ## Routes from Vercel and Express
 
@@ -235,7 +277,7 @@ An app with a `netlify.toml` or a folder `netlify/functions` deploys with the sa
 - **A server behind `npm start` does not run next to functions,** as on Netlify. In an app without functions [it runs](#apps-with-their-own-server),
   and the redirects apply before it.
 - **Netlify's own storage is missing.** Functions that use Netlify Blobs or Netlify DB deploy, but fail when they reach for it, and the log
-  names them. Use a database over the network, with its address in [`FLOWSTACK_ENV_`](#keys-and-settings-for-api-routes).
+  names them. Use a [database over the network](#databases), with its address in [`FLOWSTACK_ENV_`](#keys-and-settings-for-api-routes).
 - **Variables set in Netlify's dashboard are not copied.** The log names those that a function reads and the workflow does not set.
 - **Not available, with a warning:** edge functions, Identity, Netlify Forms, build plugins, redirects with conditions
   such as a country or a role, settings for one `context`, `included_files`, and functions in Go or Python.
@@ -247,7 +289,8 @@ An app with a `netlify.toml` or a folder `netlify/functions` deploys with the sa
 ## What it detects
 
 - Package manager from your lockfile (Yarn, pnpm, npm or Bun), then runs your
-  `build` script if there is one.
+  `build` script if there is one. If the lockfile does not fit `package.json`, such as after a change by an AI tool, it
+  installs what `package.json` says, with a warning.
 - The server that your framework built, if there is one.
 - Output folder of a static app: Vite, Astro and Vue CLI `dist`, Next.js `out`, SvelteKit and
   Create React App `build`, React Router `build/client`, TanStack Start `dist/client`, Nuxt `.output/public`, a `public` folder,
