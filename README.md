@@ -72,9 +72,9 @@ running. Flowstack serves your built static files, runs the routes in `api/`, an
 - Cron jobs in `vercel.json` [run here too](#scheduled-jobs).
 - Set variables again: `FLOWSTACK_ENV_NAME` for routes and the app's server, and the plain name,
   such as `VITE_API_URL`, for the build.
-
-Rewrites, redirects and headers in `vercel.json` and `netlify.toml` have no effect. Move them to
-[`_redirects` and `_headers`](#redirects-and-headers).
+- `rewrites`, `redirects` and `headers` in `vercel.json` [work here too](#rules-in-verceljson). Its older
+  `routes` have no effect, and neither do the rules in `netlify.toml`: move those to
+  [`_redirects` and `_headers`](#redirects-and-headers).
 
 ## Apps with a server
 
@@ -147,8 +147,7 @@ What to know:
   function itself to be sure.
 - A route that ends without an answer gives HTTP 500 after 30 seconds.
 - Helper files in `api/` need a name that starts with `_`, or no default export.
-- A rule in `vercel.json` that sends several addresses to one route has no effect. Give each address a
-  file, or use an Express app in `api/index.js`.
+- To send several addresses to one route or Express app, use a [rewrite](#rules-in-verceljson) in `vercel.json`.
 - Not available: reading files of the repository while a route runs, `express.static`, a headless
   browser, `api/[...path].ts`, and routes in `.mjs` or `.tsx` files.
 
@@ -200,10 +199,40 @@ The syntax and limits are Cloudflare's, for
 - A redirect also applies where a file exists.
 - `/* /index.html 200` works: files are still served, and every other address gets your home page.
 - Both files apply to static files only. A route in `api/` sets its own headers, and a 200 rule
-  cannot call one.
+  cannot call one: use a [rewrite in `vercel.json`](#rules-in-verceljson) for that.
 - Do not set a long `max-age` or `immutable` for a whole folder such as `/assets/*`. The rule also
   applies to the answer for a missing file, so a visitor could keep a wrong page in place of a
   script.
+
+### Rules in vercel.json
+
+`rewrites`, `redirects` and `headers` in `vercel.json`, next to `package.json`, work as
+[on Vercel](https://vercel.com/docs/project-configuration/vercel-json): redirects come first, then files and
+routes, then the first rewrite that matches.
+
+```json
+{
+  "redirects": [{ "source": "/old/:id", "destination": "/coins/:id" }],
+  "headers": [{ "source": "/(.*)", "headers": [{ "key": "X-Frame-Options", "value": "DENY" }] }],
+  "rewrites": [
+    { "source": "/exchange/:path*", "destination": "https://api.example.com/:path*" },
+    { "source": "/(.*)", "destination": "/api" }
+  ]
+}
+```
+
+- A rewrite to a route keeps the address. With the last rule above, an Express app in `api/index.js` gets every
+  address that no file has.
+- A rewrite to another host passes on the method, body, query and headers, also cookies, and streams the answer.
+  Nothing is cached, and your variables are never sent. If the request needs a key, use a route. The host must be
+  fixed, and not one on `flowstack.build`.
+- Headers also apply to routes and to pages of your app's server. What a route sets itself wins, and among
+  rules the last one wins.
+- Your own `_redirects` and `_headers` win over `vercel.json`.
+- A rule that cannot work is left out, and the log says why and what to do instead: `has`, `missing`, rewrites to
+  a service, and patterns such as `/:year(\\d{4})` in a redirect or a rewrite to a file.
+- With a rewrite to a route or another host, an address without a file is answered from Tokyo, which takes longer
+  for a visitor far away.
 
 ## Keys and settings for API routes
 
