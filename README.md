@@ -58,32 +58,57 @@ seconds. Later deploys do not wait.
 ## Bringing an existing app
 
 Add the workflow file and push a branch first. It gets its own preview, and your old host keeps
-running. Flowstack serves your built static files and runs the routes in `api/`. It does not run a
-framework's server.
+running. Flowstack serves your built static files, runs the routes in `api/`, and runs the
+[server of SvelteKit, Astro, Nuxt or Next.js](#apps-with-a-server).
 
-- Vite, Create React App, static Astro and plain HTML work as they are.
-- Next.js needs `output: 'export'`, without `cacheComponents` and `partialPrefetching`. Move
-  `app/api/x/route.ts` to `api/x.ts`.
-- SvelteKit needs `@sveltejs/adapter-static` with `fallback: 'index.html'` and `ssr = false`.
-  React Router needs `ssr: false`. Nuxt needs `nuxt generate`.
+- Vite, Create React App, static Astro, SvelteKit, Nuxt and plain HTML normally work as they are.
+- Next.js needs version 15.5.31, 16.5.2 or newer.
+- Astro pages that need a server need `astro add cloudflare`.
+- React Router needs `ssr: false`, because its server does not run here yet.
+- SvelteKit with Yarn needs `yarn add --dev @sveltejs/adapter-cloudflare wrangler`.
 - In a monorepo, set `working-directory` to the app's folder.
 - Vercel routes must return a `Response` in place of calling `res`.
-- Set variables again: `FLOWSTACK_ENV_NAME` for routes, and the plain name, such as `VITE_API_URL`,
-  for the build.
-
-A page that loaded prices on a server now shows those from the moment it was built. Load them in
-the browser or from an `api/` route.
+- Set variables again: `FLOWSTACK_ENV_NAME` for routes and the app's server, and the plain name,
+  such as `VITE_API_URL`, for the build.
 
 Rewrites, redirects and headers in `vercel.json` and `netlify.toml` have no effect. Move them to
 [`_redirects` and `_headers`](#redirects-and-headers).
+
+## Apps with a server
+
+If your framework builds a server, the deploy finds it and runs it in Tokyo, next to the exchanges.
+You need no Cloudflare account and no Wrangler settings. The log then says "Deploying static assets
+and the app's server."
+
+- A file in `api/` answers first at its own address. The framework answers everything else that is
+  not a file, also unknown addresses.
+- The server reads [`FLOWSTACK_ENV_` variables](#keys-and-settings-for-api-routes) as
+  `process.env.NAME`, or in the framework's own way for Cloudflare. The build cannot see them.
+- Nothing is cached between requests: the Cache API is empty, and `fetch()` asks the source, unless
+  the code passes a cache option in `cf`.
+- Files are public. They are served without asking your server or its middleware, so do not put
+  private files in the build.
+- KV, R2, D1, Durable Objects, queues, scheduled jobs and image resizing are not available. The log
+  names those that your app's settings ask for.
+- Astro sessions do not work. Images in Astro server pages need
+  `cloudflare({ imageService: 'passthrough' })`.
+- Set `output-dir` to deploy only that folder, without the server.
+
+Next.js:
+
+- A page with a `revalidate` time, and `fetch()` with a cache time, run again for each request. If
+  the source limits requests, load the data in the browser.
+- `next/image` sends the original image. `res.revalidate()` and the `edge` runtime do not work.
+- A page that needs much computing time can fail with Cloudflare's error 1102.
 
 ## What it detects
 
 - Package manager from your lockfile (Yarn, pnpm, npm or Bun), then runs your
   `build` script if there is one.
-- Output folder: Vite, Astro and Vue CLI `dist`, Next.js `out`, SvelteKit and Create React
-  App `build`, React Router `build/client`, Nuxt `.output/public`, a `public` folder, or an
-  `index.html` at the repo root.
+- The server that your framework built, if there is one.
+- Output folder of a static app: Vite, Astro and Vue CLI `dist`, Next.js `out`, SvelteKit and
+  Create React App `build`, React Router `build/client`, Nuxt `.output/public`, a `public` folder,
+  or an `index.html` at the repo root.
   If your build also writes a page to `dist`, `build` or `out`, the deploy asks you to
   choose with `output-dir`. A root `index.html` cannot load files from `src/`; put the
   page and its files in `public/`.
@@ -91,7 +116,7 @@ Rewrites, redirects and headers in `vercel.json` and `netlify.toml` have no effe
   `/api/users/:id` with the value on `request.params.id`. Each file exports a
   default handler `(request, env, ctx) => Response`. Everything else is served
   from your static files.
-- Unknown addresses: your `404.html` if you have one and `_redirects` does not say otherwise, otherwise your home page, so that
+- Unknown addresses in a static app: your `404.html` if you have one and `_redirects` does not say otherwise, otherwise your home page, so that
   client-side routers work. An unknown address under `/api/` answers 404 with JSON.
 - A route that crashes answers 500 with JSON. A preview includes the error message and the
   stack, which anyone with its address can read. The live app never shows them.
@@ -144,7 +169,7 @@ step, with the prefix `FLOWSTACK_ENV_`:
 Store the value first, with `gh secret set DATA_API_KEY`. The route reads it as
 `env.DATA_API_KEY`.
 
-- Only `api/` routes can read these. Never put a key in page code, which is public.
+- Only `api/` routes and the app's server can read these. Never put a key in page code, which is public.
 - Your app is public, so anyone can call a route that uses a paid key. Let the route
   make only the requests your app needs, and set a spending limit at the provider.
 - Never store a trader's exchange keys here.
