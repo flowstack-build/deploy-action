@@ -59,12 +59,13 @@ seconds. Later deploys do not wait.
 
 Add the workflow file and push a branch first. It gets its own preview, and your old host keeps
 running. Flowstack serves your built static files, runs the routes in `api/`, and runs the
-[server of SvelteKit, Astro, Nuxt or Next.js](#apps-with-a-server).
+[server of SvelteKit, Astro, Nuxt, React Router, TanStack Start or Next.js](#apps-with-a-server).
 
 - Vite, Create React App, static Astro, SvelteKit, Nuxt and plain HTML normally work as they are.
 - Next.js needs version 15.5.31, 16.5.2 or newer.
 - Astro pages that need a server need `astro add cloudflare`.
-- React Router needs `ssr: false`, because its server does not run here yet.
+- React Router and TanStack Start normally work as they are. An app with its own server, such as
+  Express, must drop it.
 - SvelteKit with Yarn needs `yarn add --dev @sveltejs/adapter-cloudflare wrangler`.
 - In a monorepo, set `working-directory` to the app's folder.
 - Vercel routes must return a `Response` in place of calling `res`.
@@ -77,6 +78,7 @@ Rewrites, redirects and headers in `vercel.json` and `netlify.toml` have no effe
 ## Apps with a server
 
 If your framework builds a server, the deploy finds it and runs it in Tokyo, next to the exchanges.
+Files are served near the visitor.
 You need no Cloudflare account and no Wrangler settings. The log then says "Deploying static assets
 and the app's server."
 
@@ -94,6 +96,15 @@ and the app's server."
   `cloudflare({ imageService: 'passthrough' })`.
 - Set `output-dir` to deploy only that folder, without the server.
 
+React Router and TanStack Start:
+
+- React Router apps get a small server from the deploy, like `react-router-serve` elsewhere. If yours
+  has its own, remove the `input` of the server build from `vite.config.ts`, and move what it did,
+  such as a login check, to a middleware in `app/root.tsx`.
+- TanStack Start needs Vite, not Rsbuild, and no preset in `nitro()`.
+- TanStack Start sends the text of an error in a loader to the browser, on every host. Keep private
+  values out of it.
+
 Next.js:
 
 - A page with a `revalidate` time, and `fetch()` with a cache time, run again for each request. If
@@ -107,7 +118,7 @@ Next.js:
   `build` script if there is one.
 - The server that your framework built, if there is one.
 - Output folder of a static app: Vite, Astro and Vue CLI `dist`, Next.js `out`, SvelteKit and
-  Create React App `build`, React Router `build/client`, Nuxt `.output/public`, a `public` folder,
+  Create React App `build`, React Router `build/client`, TanStack Start `dist/client`, Nuxt `.output/public`, a `public` folder,
   or an `index.html` at the repo root.
   If your build also writes a page to `dist`, `build` or `out`, the deploy asks you to
   choose with `output-dir`. A root `index.html` cannot load files from `src/`; put the
