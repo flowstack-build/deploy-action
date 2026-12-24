@@ -69,6 +69,7 @@ running. Flowstack serves your built static files, runs the routes in `api/`, an
 - SvelteKit with Yarn needs `yarn add --dev @sveltejs/adapter-cloudflare wrangler`.
 - In a monorepo, set `working-directory` to the app's folder.
 - Vercel routes must return a `Response` in place of calling `res`.
+- Cron jobs in `vercel.json` [run here too](#scheduled-jobs).
 - Set variables again: `FLOWSTACK_ENV_NAME` for routes and the app's server, and the plain name,
   such as `VITE_API_URL`, for the build.
 
@@ -90,8 +91,8 @@ and the app's server."
   the code passes a cache option in `cf`.
 - Files are public. They are served without asking your server or its middleware, so do not put
   private files in the build.
-- KV, R2, D1, Durable Objects, queues, scheduled jobs and image resizing are not available. The log
-  names those that your app's settings ask for.
+- KV, R2, D1, Durable Objects, queues and image resizing are not available. The log names those that
+  your app's settings ask for. [Scheduled jobs](#scheduled-jobs) go in `vercel.json`.
 - Astro sessions do not work. Images in Astro server pages need
   `cloudflare({ imageService: 'passthrough' })`.
 - Set `output-dir` to deploy only that folder, without the server.
@@ -193,6 +194,37 @@ Store the value first, with `gh secret set DATA_API_KEY`. The route reads it as
   reserved. An app can have 64 variables of up to 5 KB each.
 - The action logs the names, never the values. GitHub masks secrets in the log, but
   prints a value that you write directly in the workflow file.
+
+## Scheduled jobs
+
+The live app can call its own routes on a schedule, for example for a price alert. List the jobs in
+`vercel.json`, next to `package.json`. Times are in UTC:
+
+```json
+{ "crons": [{ "path": "/api/alerts", "schedule": "*/5 * * * *" }] }
+```
+
+```ts
+// api/alerts.ts
+export default async function handler(request: Request, env: Record<string, string>) {
+  if (!env.CRON_SECRET || request.headers.get('authorization') !== `Bearer ${env.CRON_SECRET}`) {
+    return new Response('Unauthorized', { status: 401 });
+  }
+  // Check the prices and send the alert here.
+  return new Response('ok');
+}
+```
+
+- Flowstack sets `CRON_SECRET` and sends it with each run. Keep the check: without it, anyone can
+  start the job.
+- An app can have 5 jobs, each at most once a minute. Previews never run them.
+- A schedule has five fields with numbers, `*`, `,`, `-` and `/`, without names such as `MON`. Set only
+  one of day of the month and day of the week.
+- A run is one `GET` request. It must answer within 30 seconds, and a failed run is not repeated.
+- A run can be late or missing. Do not use a job for something that must happen on time.
+- The log of a live deploy shows the last five runs of each job. To see newer ones, run the latest
+  deploy again.
+- Remove a job from `vercel.json` to stop it with the next deploy.
 
 ## Inputs
 
