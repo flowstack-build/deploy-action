@@ -100,7 +100,10 @@ and the app's server."
   the repository while it runs. Import them instead. The log warns about most cases.
 - Variables outside of functions are no storage: all visitors of one server share them, and they can
   vanish at any time.
-- The visitor's address is in the `cf-connecting-ip` header. There is no `x-forwarded-for`.
+- The visitor's IP address is in `x-forwarded-for` and `x-real-ip`, as on Vercel. A visitor cannot fake it. All
+  scheduled jobs and other Cloudflare Workers share one address.
+- When the server crashes with an empty answer, a preview shows the reason as JSON. If your framework has an error
+  page of its own, that stays, and the preview's header `x-flowstack-error` has the reason. The live app shows neither.
 - Files are public. They are served without asking your server or its middleware, so do not put
   private files in the build.
 - KV, R2, D1, Durable Objects, queues and image resizing are not available. The log names those that
@@ -170,6 +173,8 @@ What to know:
   client-side routers work. An unknown address under `/api/` answers 404 with JSON.
 - A route that crashes answers 500 with JSON. A preview includes the error message and the
   stack, which anyone with its address can read. The live app never shows them.
+- A route reads the visitor's IP address with `request.headers.get('x-forwarded-for')`. A visitor cannot fake it.
+- `s-maxage` never reaches the browser, because there is no shared cache. Use `max-age` if a browser should keep an answer.
 - Only `.ts` and `.js` files become routes. Code outside the handler also runs once
   during the deploy, so do not call `fetch`, set timers or create random values there.
 
