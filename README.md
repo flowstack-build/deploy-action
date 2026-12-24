@@ -59,9 +59,12 @@ seconds. Later deploys do not wait.
 
 Add the workflow file and push a branch first. It gets its own preview, and your old host keeps
 running. Flowstack serves your built static files, runs the routes in `api/`, and runs the
-[server of SvelteKit, Astro, Nuxt, React Router, TanStack Start or Next.js](#apps-with-a-server).
+[server of SvelteKit, Astro, Nuxt, React Router, TanStack Start or Next.js](#apps-with-a-server), or
+[your own](#apps-with-their-own-server).
 
 - Vite, Create React App, static Astro, SvelteKit, Nuxt and plain HTML normally work as they are.
+- A Vite page with its own Express server, as Replit and other AI builders make it, [works](#apps-with-their-own-server) if
+  `npm start` runs the server and its data is in a database.
 - Next.js needs version 15.5.31, 16.5.2 or newer.
 - Astro pages that need a server need `astro add cloudflare`.
 - React Router and TanStack Start normally work as they are. An app with its own server, such as
@@ -132,6 +135,57 @@ Next.js:
 - `next/image` sends the original image.
 - The `edge` runtime does not work. A route that asks for it fails the deploy, which names the file.
 - A page that needs much computing time can fail with Cloudflare's error 1102.
+
+## Apps with their own server
+
+Many apps, such as those from Replit, are a Vite page and one server that `npm start` runs: `server/index.ts` with
+Express, `registerRoutes(app)` and `app.listen(port)`. The action finds this server and runs it as an
+[app with a server](#apps-with-a-server), with the same variables and crash reasons.
+The log then says "The start script runs a server of the app's own", with the name of the file.
+
+- **How it is found:** the file that the `start` script runs, also through another script. If that is a file from the build, such as
+  `node dist/index.js`, the action takes its source from the `esbuild` command or the `entryPoints` of the build script, and bundles it again.
+- **What stays as it was:** an app with a page that already deploys and routes in `api/`, and a server that only sends the page. If the
+  server of an app whose page already deployed cannot run, the page still deploys, with a warning. Any other app fails with the reason.
+- `output-dir` turns the server off. A server that no `start` script runs is not deployed, and the log says how to change that.
+- **The page comes from Cloudflare's CDN** without running the server. So `express.static()` and `res.sendFile()` only answer what is left, such as
+  `index.html` for a link into the app. **Files are public:** a login in the server does not protect them, and headers from `helmet` or `cors` do not reach them.
+- The code of the server is never public, also if the build puts it next to the page. If `index.html` is in the app's own directory,
+  other files there are public, such as a `data.json`, and the log warns. Move the page into `public/`.
+- Vite's development server is left out, and `NODE_ENV` is `production`.
+
+**The server starts with the first request** to each copy, and later requests to that copy use the same one. In a test app this took about 0.1 seconds.
+
+| Works | Notes |
+| --- | --- |
+| Express 4 and 5, Koa, `node:http` | `listen()` with any port. An app that is only exported works too |
+| Asynchronous work before `listen()`, also `await` outside of functions | Up to 25 seconds. If it fails, each route answers with the reason, and after 5 seconds the next request tries again. Pages still open, without their data |
+| `pg`, `postgres`, `@neondatabase/serverless`, `mysql2`, also with `drizzle-orm` | **Keep the one pool that the app has.** Each request gets its own connections behind it, at most five, which close soon after. That costs a new connection per request |
+| `express-session` with `connect-pg-simple`, `passport`, `bcryptjs`, `jsonwebtoken`, `cors`, `helmet`, `compression`, tRPC | |
+| `EventSource` streams, and work after the answer | The work can go on for 20 seconds |
+
+`mysql2` was only tried with a stand-in for a MySQL server.
+
+**Data in memory gets lost. This is the most dangerous difference for a trading app.** A server runs in many copies at once: 40 requests to a
+test app were answered by 13 copies. An order in a `Map`, an array or `MemStorage` is there for one request and missing for the next, without
+any error. Keep orders, positions, balances and users in a database. The log names the files and the variables that look like such data, but it cannot find all.
+
+| Does not work | What happens | Instead |
+| --- | --- | --- |
+| Data in memory | Warning | A database |
+| Logins in memory: `express-session` without a `store`, or `memorystore` | Warning. Visitors are logged out at random | `connect-pg-simple` |
+| `setInterval`, `node-cron`, and bots that run all the time | Warning. They stop about 20 seconds after a request, so a price or an alert stands still | [Scheduled jobs](#scheduled-jobs), or load prices when a visitor asks |
+| WebSocket servers: `ws`, `socket.io` | Warning. The rest works, and a page that connects gets HTTP 501 | Connect the page to the exchange's own WebSocket, or ask a route every few seconds |
+| One connection for all requests: `new pg.Client()`, `mongoose`, `redis`, a stream from an exchange | Warning. A later request waits for it without an answer, and gets HTTP 500 after 100 seconds | A pool, or a connection inside the request |
+| Files on disk: `fs.writeFile`, uploads with `multer({ dest })`, files of the repository | Warning | A database, a storage service, or `import` for a file of the app |
+| Compiled packages: `bcrypt`, `sharp` | Warning. Only what uses them fails | `bcryptjs` |
+| `better-sqlite3`, `sqlite3`, `lowdb` | **Refused**, because all data would be lost | Postgres |
+| `express-basic-auth` in an app with a page | **Refused**, because the page would be public | Protect the routes only |
+| Fastify, `@hono/node-server` | **Refused**, because they do not work on Cloudflare in this form | Express, or Hono in `api/` |
+
+- **A route that throws without `next(error)`** in Express 4 answers HTTP 500 here. In Node it would never answer, or end the whole process.
+- `process.exit()` ends only the request that calls it.
+- Rate limits in memory, such as those of `express-rate-limit`, count in each copy alone, so they let more through.
 
 ## Routes from Vercel and Express
 
