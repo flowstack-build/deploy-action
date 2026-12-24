@@ -76,8 +76,8 @@ running. Flowstack serves your built static files, runs the routes in `api/`, an
 - Set variables again: `FLOWSTACK_ENV_NAME` for routes and the app's server, and the plain name,
   such as `VITE_API_URL`, for the build.
 - `rewrites`, `redirects` and `headers` in `vercel.json` [work here too](#rules-in-verceljson). Its older
-  `routes` have no effect, and neither do the rules in `netlify.toml`: move those to
-  [`_redirects` and `_headers`](#redirects-and-headers). `vercel.ts` is not read.
+  `routes` have no effect, and `vercel.ts` is not read.
+- Functions, redirects, headers and build settings for Netlify [work too](#apps-from-netlify).
 - A `middleware.ts` next to `package.json` does not run, except in Next.js. The log warns, because
   pages that it protects are public here. Check the visitor in the routes in `api/` instead.
 
@@ -211,6 +211,31 @@ What to know:
 - To send several addresses to one route or Express app, use a [rewrite](#rules-in-verceljson) in `vercel.json`.
 - Not available: reading files of the repository while a route runs, `express.static`, packages that
   write code while they run, such as `ejs`, a headless browser, `api/[...path].ts`, and routes in `.mjs` or `.tsx` files.
+
+## Apps from Netlify
+
+An app with a `netlify.toml` or a folder `netlify/functions` deploys with the same workflow file as any other:
+
+| On Netlify | Here |
+| --- | --- |
+| Functions with `exports.handler` or `export const handler`, and those with `export default` and a `Request` | Work at `/.netlify/functions/<name>`, or at the `path` in `config`, in JavaScript and TypeScript |
+| `command`, `publish`, `base` and `functions` in `netlify.toml`, and `[build.environment]` | Used. The log shows only the names of variables. The inputs of the workflow file win |
+| `[[redirects]]` and `_redirects` | Work in the same order, also to a function or another host, with `force`, 404 and `/* /index.html 200` |
+| `[[headers]]` and `_headers` | Work for files. As on Netlify, functions set their own |
+| Scheduled functions, in all three ways to write a schedule | Run in the live app, as [scheduled jobs](#scheduled-jobs). Of more than 5, the first 5 run, and the log names the others |
+| Background functions | Answer with 202 at once, but stop after about 30 seconds instead of 15 minutes |
+
+- **The files for Vercel win.** An app with a `vercel.json` or routes in `api/` deploys as if it had no files for Netlify, and the log says so.
+- **A server behind `npm start` does not run next to functions,** as on Netlify. In an app without functions [it runs](#apps-with-their-own-server),
+  and the redirects apply before it.
+- **Netlify's own storage is missing.** Functions that use Netlify Blobs or Netlify DB deploy, but fail when they reach for it, and the log
+  names them. Use a database over the network, with its address in [`FLOWSTACK_ENV_`](#keys-and-settings-for-api-routes).
+- **Variables set in Netlify's dashboard are not copied.** The log names those that a function reads and the workflow does not set.
+- **Not available, with a warning:** edge functions, Identity, Netlify Forms, build plugins, redirects with conditions
+  such as a country or a role, settings for one `context`, `included_files`, and functions in Go or Python.
+  An edge function or a role that protected a page no longer does.
+- **`Basic-Auth` in `netlify.toml` or `_headers` is refused,** because the pages that it protects would be public.
+- Functions cannot read files of the repository while they run. Import them instead.
 
 ## What it detects
 
