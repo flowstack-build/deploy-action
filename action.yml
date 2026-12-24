@@ -13,9 +13,8 @@ inputs:
     required: false
     default: https://api.flowstack.build
   working-directory:
-    description: App directory relative to the checked-out repository.
+    description: App directory relative to the checked-out repository; defaults to its root, or to the only folder with a page if the root has no app.
     required: false
-    default: .
   github-token:
     description: Reads which branch is the repository's default. The workflow's own token is enough.
     required: false

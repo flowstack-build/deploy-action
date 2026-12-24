@@ -475,7 +475,7 @@ All optional.
 |---|---|---|
 | `build-command` | your `build` script | your build command is something else |
 | `output-dir` | detected | detection picks the wrong folder |
-| `working-directory` | `.` | the app lives in a subfolder |
+| `working-directory` | detected | several folders have an app, or detection picks the wrong one |
 | `github-token` | the workflow's token | you want another token to read which branch is the default |
 | `api-url` | `https://api.flowstack.build` | you are testing against another deploy API |
 
