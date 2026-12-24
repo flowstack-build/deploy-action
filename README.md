@@ -5,7 +5,9 @@ your own GitHub Actions minutes, turns your `api/` folder into API routes, and
 deploys it. No deploy secret is needed: GitHub's OIDC token proves which repo
 the deploy comes from.
 
-- Pushes to `master` or `main` go live at `https://<repo>.flowstack.build`.
+- Pushes to `master` or `main` go live at `https://<repo>.flowstack.build`. If your repository has
+  both, only the default branch goes live, and the other one gets a preview. A default branch with
+  another name also gets a preview: rename it to `main`, or push to `main`, to go live.
 - Other branches get a preview at `https://<repo>--<branch>.flowstack.build`. Long branch
   names are shortened, so take the address from the deploy.
 - Deleting a branch removes its preview, once this workflow file is on your
@@ -49,6 +51,9 @@ jobs:
 
 The deployed URL appears in the job summary and as the step output `url`, which is
 empty when a run removes a preview.
+
+The first deploy to a new address waits until the address works, which usually takes 15 to 40
+seconds. Later deploys do not wait.
 
 ## Bringing an existing app
 
@@ -162,6 +167,7 @@ All optional.
 | `build-command` | your `build` script | your build command is something else |
 | `output-dir` | detected | detection picks the wrong folder |
 | `working-directory` | `.` | the app lives in a subfolder |
+| `github-token` | the workflow's token | you want another token to read which branch is the default |
 | `api-url` | `https://api.flowstack.build` | you are testing against another deploy API |
 
 Source: built from `packages/deploy-action` in the Flowstack monorepo.

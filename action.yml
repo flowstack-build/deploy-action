@@ -16,6 +16,10 @@ inputs:
     description: App directory relative to the checked-out repository.
     required: false
     default: .
+  github-token:
+    description: Reads which branch is the repository's default. The workflow's own token is enough.
+    required: false
+    default: ${{ github.token }}
 outputs:
   url:
     description: The deployed app's URL. Empty when nothing was deployed.
