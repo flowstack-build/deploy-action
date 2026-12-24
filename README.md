@@ -68,7 +68,7 @@ running. Flowstack serves your built static files, runs the routes in `api/`, an
   Express, must drop it.
 - SvelteKit with Yarn needs `yarn add --dev @sveltejs/adapter-cloudflare wrangler`.
 - In a monorepo, set `working-directory` to the app's folder.
-- Vercel routes must return a `Response` in place of calling `res`.
+- Routes from Vercel, and Express apps in `api/`, [work as they are](#routes-from-vercel-and-express).
 - Cron jobs in `vercel.json` [run here too](#scheduled-jobs).
 - Set variables again: `FLOWSTACK_ENV_NAME` for routes and the app's server, and the plain name,
   such as `VITE_API_URL`, for the build.
@@ -112,6 +112,30 @@ Next.js:
   the source limits requests, load the data in the browser.
 - `next/image` sends the original image. `res.revalidate()` and the `edge` runtime do not work.
 - A page that needs much computing time can fail with Cloudflare's error 1102.
+
+## Routes from Vercel and Express
+
+These forms of a file in `api/` work, in `.ts` and `.js`:
+
+- `export default function handler(req, res)` or `module.exports = (req, res) => ...`, with Vercel's
+  `req.query`, `req.cookies`, `req.body`, `res.status`, `res.json`, `res.send` and `res.redirect`.
+- `export default allowCors(handler)`, if the function that the wrapper returns uses `res`.
+- `export default app`, with `const app = express()`. In an `index` file, the app also gets every
+  address below its folder.
+- `export function GET(request)`, `POST` and so on.
+- `export default { fetch }`, and any function that returns a `Response`. Use this for new routes.
+
+What to know:
+
+- Set the variables again, as [below](#keys-and-settings-for-api-routes). Read them from `process.env`.
+- If the deploy cannot tell whether a route needs `res`, the log warns. Export the `(req, res)`
+  function itself to be sure.
+- A route that ends without an answer gives HTTP 500 after 30 seconds.
+- Helper files in `api/` need a name that starts with `_`, or no default export.
+- A rule in `vercel.json` that sends several addresses to one route has no effect. Give each address a
+  file, or use an Express app in `api/index.js`.
+- Not available: reading files of the repository while a route runs, `express.static`, a headless
+  browser, `api/[...path].ts`, and routes in `.mjs` or `.tsx` files.
 
 ## What it detects
 
