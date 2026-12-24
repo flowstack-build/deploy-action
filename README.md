@@ -65,6 +65,8 @@ running. Flowstack serves your built static files, runs the routes in `api/`, an
 - Vite, Create React App, static Astro, SvelteKit, Nuxt and plain HTML normally work as they are.
 - A Vite page with its own Express server, as Replit and other AI builders make it, [works](#apps-with-their-own-server) if
   `npm start` runs the server and its data is in a database.
+- A page and its server in two folders, such as `frontend/` and `backend/`, work if the page asks its own address, such as
+  `/api/prices`, and the two [name each other](#which-server-runs).
 - Next.js works as it is. A version older than 15.5.31 or 16.5.2 has known security holes, so the deploy builds it with one of
   these, and warns until the app has the newer version itself. From 14 to 15 is a new major version: look at each page. If the
   build then fails, `npx @next/codemod upgrade` changes the code that needs it.
@@ -82,8 +84,8 @@ running. Flowstack serves your built static files, runs the routes in `api/`, an
   such as `VITE_API_URL`, for the build. The deploy names those that the code reads and nothing sets. If the build of a
   framework with a server fails because it needs a server's variable, a placeholder under the plain name is mostly enough.
 - The deploy warns if the page asks for data that nothing here answers: addresses that only the development server passes on,
-  requests to `/api/...` in an app without code for a server, and addresses on `localhost`. It names folders that look like
-  the server that is left out.
+  requests to `/api/...` in an app without code for a server, and addresses on `localhost`. If a server of the repository
+  [answers there](#which-server-runs), the warning says why it does not run here, and which line to change.
 - `rewrites`, `redirects` and `headers` in `vercel.json` [work here too](#rules-in-verceljson). Its older
   `routes` have no effect, and `vercel.ts` is not read.
 - Functions, redirects, headers and build settings for Netlify [work too](#apps-from-netlify).
@@ -159,13 +161,58 @@ The log then says "The start script runs a server of the app's own", with the na
   `node dist/index.js`, the action takes its source from the `esbuild` command or the `entryPoints` of the build script, and bundles it again.
 - **What stays as it was:** an app with a page that already deploys and routes in `api/`, and a server that only sends the page. If the
   server of an app whose page already deployed cannot run, the page still deploys, with a warning. Any other app fails with the reason.
-- `output-dir` turns the server off. A server that no `start` script runs is not deployed, and the log says how to change that.
+- `output-dir` turns the server off, unless the input `server` names it. For a server that no `start` script next to the page runs, see [which server runs](#which-server-runs).
 - **The page comes from Cloudflare's CDN** without running the server. So `express.static()` and `res.sendFile()` only answer what is left, such as
   `index.html` for a link into the app. **Files are public:** a login in the server does not protect them, which the log says if it finds one, and headers from `helmet` or `cors` do not reach them.
 - The code that the server loads is never public, also if the build puts it next to the page, and neither is what `tsc` made from other files of the server.
   The log names other scripts there. Build the server into a folder of its own, and there are none. If `index.html` is in the app's own directory,
   other files there are public, such as a `data.json`, and the log warns. Move the page into `public/`.
 - Vite's development server is left out, and `NODE_ENV` is `production`.
+
+### Which server runs
+
+The one that the `start` script next to the page runs. If there is none, the action looks at every file of the repository that calls `listen()`, and
+**runs a server only if the page and the server name each other**, and only one does:
+
+| What ties them | Example |
+| --- | --- |
+| The development server passes requests to its port | `server.proxy` in the Vite config sends `/api` to `http://localhost:3001`, or `"proxy"` in `package.json`, and `backend/server.js` listens on 3001 |
+| It sends this page, and answers what the page asks for | `express.static(path.join(__dirname, '../client/dist'))` |
+| The page's code names its port, but only for development | `const API = import.meta.env.PROD ? '' : 'http://localhost:3001'` |
+
+The log then says which server runs and why. `server: none` stops that. The server gets its own `npm install`, with its own lockfile, `tsconfig.json` and folder to start in.
+The names of variables that nothing sets are in the log, as for any server.
+
+**The page and the server share one address, as with the development server:**
+
+- Addresses that the proxy names go to the server, with the same `rewrite` or `pathRewrite` if that is one `replace()`.
+- Whoever opens another address in the browser gets the page, also if the server has a route of that name, such as `/portfolio`. Code that asks for `/portfolio` gets the route.
+- Without a proxy, the server answers all that is not a file. If it has no answer to an address that someone opens, the page shows.
+
+**These servers do not run by themselves,** and the log says why, with the line to add: `server: backend/server.js` under `with:` in the workflow file.
+Someone wrote them for their own computer, and here everyone can reach them:
+
+| Not run | Why |
+| --- | --- |
+| Two servers that could both be it, such as a copy in `deploy/` | The action never guesses |
+| One that lets anyone trade, control a bot, change settings or read an account with the keys that it has, or that has routes for `admin`, `debug` or `keys`, without a check of who asks | Anyone who finds the address could use your exchange account |
+| One that listens only on `127.0.0.1` or `localhost` | It says itself that it is for one computer |
+| One with `mock`, `fake`, `demo`, `test` or similar in its name or script | It makes up prices and orders |
+
+The check for a login reads the code: middleware such as `requireAuth`, or an answer with 401 or 403. It cannot see whether that check is right, and a route with
+a name that says nothing passes it. So look at the routes of your server before others get the address.
+
+**An address on `localhost` in the page is never rewritten.** The action does not change what a page does: such a page can send keys to a server that was
+meant to stay on your computer. The log names the file, the line and what to write there, for example
+`(import.meta.env.PROD ? '' : 'http://localhost:3001')`, which works on your computer too. The next deploy then finds the server.
+
+What holds for the server of `npm start` holds here too: a [password before the page](#apps-with-their-own-server) refuses the deploy, a database in a file does not run,
+and the code of the server is never public. A folder with a `package.json` of its own that lies among the files of the page stays private as a whole.
+If such a server cannot be installed or bundled, the page still deploys, with a warning. With `server` in the workflow file, the deploy fails instead.
+
+Not looked for: servers next to a framework that brings its own, such as Next.js, or next to routes in `api/`; servers in other languages; `src/setupProxy.js` of Create React App.
+
+### What works
 
 **The server starts with the first request** to each copy, and later requests to that copy use the same one. In a test app this took about 0.1 seconds.
 
@@ -314,6 +361,8 @@ An app with a `netlify.toml` or a folder `netlify/functions` deploys with the sa
 
 ## `fetch()`, packages and caches
 
+- Work goes on after the answer, but not for as long as in Node: 20 more seconds, and at most about 30 after the visitor left.
+  Longer work can stop in the middle, so store that you send an order before you send it, not only its result.
 - `fetch()` sends `User-Agent: node`, as Node does, unless your code sets one. Some APIs answer 403 without it.
 - `axios`, `cross-fetch`, `form-data`, `iconv-lite`, `node-fetch` and `stripe` work in routes as they do in Node,
   including `stripe.webhooks.constructEvent()` and answers as a `Buffer`. `undici` does not run: use `fetch()`.
@@ -486,6 +535,7 @@ All optional.
 | `build-command` | your `build` script | your build command is something else |
 | `output-dir` | detected | detection picks the wrong folder |
 | `working-directory` | detected | several folders have an app, or detection picks the wrong one |
+| `server` | detected | the deploy leaves out the page's own Node.js server: name the file that starts it, relative to the repository, such as `backend/server.js`. `none` runs no server. See [which server runs](#which-server-runs) |
 | `github-token` | the workflow's token | you want another token to read which branch is the default |
 | `api-url` | `https://api.flowstack.build` | you are testing against another deploy API |
 
