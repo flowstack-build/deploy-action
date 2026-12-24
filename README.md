@@ -89,12 +89,24 @@ and the app's server."
   `process.env.NAME`, or in the framework's own way for Cloudflare. The build cannot see them.
 - Nothing is cached between requests: the Cache API is empty, and `fetch()` asks the source, unless
   the code passes a cache option in `cf`.
+- Browsers never get a lifetime that is meant for a shared cache: `s-maxage` without `max-age` becomes
+  `public, max-age=0, must-revalidate`, as on Vercel.
+- For about a minute after a deploy, some requests can still get the previous version.
+- An exchange may refuse a call from the server now and then, because many Cloudflare customers share
+  its IP addresses. Try once more when you get status 429, or load prices in the browser.
+- Databases over the network work, with `pg`, `postgres`, `drizzle-orm`, `mysql2` (with
+  `disableEval: true`) and `@neondatabase/serverless`. Open the connection inside the request.
+- Compiled packages such as `better-sqlite3` and `sharp` do not work, and code cannot read files of
+  the repository while it runs. Import them instead. The log warns about most cases.
+- Variables outside of functions are no storage: all visitors of one server share them, and they can
+  vanish at any time.
+- The visitor's address is in the `cf-connecting-ip` header. There is no `x-forwarded-for`.
 - Files are public. They are served without asking your server or its middleware, so do not put
   private files in the build.
 - KV, R2, D1, Durable Objects, queues and image resizing are not available. The log names those that
   your app's settings ask for. [Scheduled jobs](#scheduled-jobs) go in `vercel.json`.
 - Astro sessions do not work. Images in Astro server pages need
-  `cloudflare({ imageService: 'passthrough' })`.
+  `cloudflare({ imageService: 'passthrough' })`. The log names the files that use either.
 - Set `output-dir` to deploy only that folder, without the server.
 
 React Router and TanStack Start:
@@ -110,7 +122,10 @@ Next.js:
 
 - A page with a `revalidate` time, and `fetch()` with a cache time, run again for each request. If
   the source limits requests, load the data in the browser.
-- `next/image` sends the original image. `res.revalidate()` and the `edge` runtime do not work.
+- Pages with Cache Components, which new apps have, also run again for each request, unless nothing on
+  them has a lifetime or parameters.
+- `next/image` sends the original image.
+- The `edge` runtime does not work. A route that asks for it fails the deploy, which names the file.
 - A page that needs much computing time can fail with Cloudflare's error 1102.
 
 ## Routes from Vercel and Express
