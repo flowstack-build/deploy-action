@@ -153,8 +153,9 @@ The log then says "The start script runs a server of the app's own", with the na
   server of an app whose page already deployed cannot run, the page still deploys, with a warning. Any other app fails with the reason.
 - `output-dir` turns the server off. A server that no `start` script runs is not deployed, and the log says how to change that.
 - **The page comes from Cloudflare's CDN** without running the server. So `express.static()` and `res.sendFile()` only answer what is left, such as
-  `index.html` for a link into the app. **Files are public:** a login in the server does not protect them, and headers from `helmet` or `cors` do not reach them.
-- The code of the server is never public, also if the build puts it next to the page. If `index.html` is in the app's own directory,
+  `index.html` for a link into the app. **Files are public:** a login in the server does not protect them, which the log says if it finds one, and headers from `helmet` or `cors` do not reach them.
+- The code that the server loads is never public, also if the build puts it next to the page, and neither is what `tsc` made from other files of the server.
+  The log names other scripts there. Build the server into a folder of its own, and there are none. If `index.html` is in the app's own directory,
   other files there are public, such as a `data.json`, and the log warns. Move the page into `public/`.
 - Vite's development server is left out, and `NODE_ENV` is `production`.
 
@@ -184,6 +185,7 @@ any error. Keep orders, positions, balances and users in a database. The log nam
 | Files on disk: `fs.writeFile`, uploads with `multer({ dest })`, files of the repository | Warning | A database, a storage service, or `import` for a file of the app |
 | Compiled packages: `bcrypt`, `sharp` | Warning. Only what uses them fails | `bcryptjs` |
 | `better-sqlite3`, `sqlite3`, `lowdb` | **Refused**, because all data would be lost | Postgres |
+| `app.use(requireLogin, express.static(…))`, or another check before files of the page | Warning. Anyone can open these files | A route that checks the visitor and sends the data |
 | A password before the page: `express-basic-auth`, `http-auth`, `hono/basic-auth` and similar | **Refused**, because the page would be public | Protect the routes only |
 | Fastify, `@hono/node-server` | **Refused**, because they do not work on Cloudflare in this form | Express, or Hono in `api/` |
 
@@ -222,11 +224,11 @@ An app with a `netlify.toml` or a folder `netlify/functions` deploys with the sa
 
 | On Netlify | Here |
 | --- | --- |
-| Functions with `exports.handler` or `export const handler`, and those with `export default` and a `Request` | Work at `/.netlify/functions/<name>`, or at the `path` in `config`, in JavaScript and TypeScript |
+| Functions with `exports.handler` or `export const handler`, and those with `export default` and a `Request` | Work at `/.netlify/functions/<name>`, or only at the `path` in `config`, in JavaScript and TypeScript. There they come before a file, unless `preferStatic` is set |
 | `command`, `publish`, `base` and `functions` in `netlify.toml`, and `[build.environment]` | Used. The log shows only the names of variables. The inputs of the workflow file win |
-| `[[redirects]]` and `_redirects` | Work in the same order, also to a function or another host, with `force`, 404 and `/* /index.html 200` |
+| `[[redirects]]` and `_redirects` | Work in the same order, also to a function or another host, with `force`, 404 and `/* /index.html 200`. That last one never replaces files that exist, also with `force` |
 | `[[headers]]` and `_headers` | Work for files. As on Netlify, functions set their own |
-| Scheduled functions, in all three ways to write a schedule | Run in the live app, as [scheduled jobs](#scheduled-jobs). Of more than 5, the first 5 run, and the log names the others |
+| Scheduled functions, in all three ways to write a schedule | Run in the live app, as [scheduled jobs](#scheduled-jobs), and never for a visitor. Of more than 5, the first 5 run, and the log names the others |
 | Background functions | Answer with 202 at once, but stop after about 30 seconds instead of 15 minutes |
 
 - **The files for Vercel win.** An app with a `vercel.json` or routes in `api/` deploys as if it had no files for Netlify, and the log says so.
@@ -237,7 +239,7 @@ An app with a `netlify.toml` or a folder `netlify/functions` deploys with the sa
 - **Variables set in Netlify's dashboard are not copied.** The log names those that a function reads and the workflow does not set.
 - **Not available, with a warning:** edge functions, Identity, Netlify Forms, build plugins, redirects with conditions
   such as a country or a role, settings for one `context`, `included_files`, and functions in Go or Python.
-  An edge function or a role that protected a page no longer does.
+  An edge function or a role that protected a page no longer does. `rateLimit` in a function's `config` does nothing either.
 - **`Basic-Auth` in `netlify.toml` or `_headers` is refused,** because the pages that it protects would be public.
   So is a redirect with `Role=` and `force = true` in front of files that exist.
 - Functions cannot read files of the repository while they run. Import them instead.
@@ -262,6 +264,7 @@ An app with a `netlify.toml` or a folder `netlify/functions` deploys with the sa
 - A route that crashes answers 500 with JSON. A preview includes the error message and the
   stack, which anyone with its address can read. The live app never shows them.
 - A route reads the visitor's IP address with `request.headers.get('x-forwarded-for')`. A visitor cannot fake it.
+  Other headers that hosts set for this, such as `forwarded`, `x-client-ip` and `true-client-ip`, never reach the app.
 - `s-maxage` never reaches the browser, because there is no shared cache. Use `max-age` if a browser should keep an answer.
 - Only `.ts` and `.js` files become routes. Code outside the handler also runs once
   during the deploy, so do not call `fetch`, set timers or create random values there.
@@ -384,7 +387,7 @@ The Flowstack CLI reads it, with `flowstack logs` in the app's folder. The CLI i
   Other workflows and hosts that react to every branch see it too.
 - Each kind of error is kept once, with its count, first and last time and commit. Of other requests that log something, the last 200 are kept. An answer with HTTP 5xx is noted even if the app logged nothing.
 - Of a request, the log has the method, path and status, and nothing else that the visitor sent, unless the app logs it. Do not log personal data.
-- **Values of variables are hidden** if they have 8 characters or more, and so is what follows `Bearer` or `Basic`. This recognizes only the whole value: never log a key on purpose.
+- **Values of variables are hidden** if they have 8 characters or more, and so are the headers `authorization`, `cookie` and `set-cookie`, and what follows `Bearer` or `Basic`. This recognizes only the whole value: never log a key on purpose.
 - At most 50 lines of 2,000 characters per request, and about 5 requests a minute with errors and 5 with other lines. An app that logs more loses the rest, and its log says so.
 - Lines appear a few seconds after the answer. Those of a WebSocket, or of a stream that is filled while the visitor reads it, wait for the next request and can get lost.
 - When a request uses up its CPU time or memory, the log says that it stopped, but not what it logged before.
