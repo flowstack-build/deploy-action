@@ -6,8 +6,9 @@ deploys it. No deploy secret is needed: GitHub's OIDC token proves which repo
 the deploy comes from.
 
 - Pushes to `master` or `main` go live at `https://<repo>.flowstack.build`. If your repository has
-  both, only the default branch goes live, and the other one gets a preview. A default branch with
-  another name also gets a preview: rename it to `main`, or push to `main`, to go live.
+  both, its default branch goes live first, and [stays the live one until you change
+  that](https://flowstack.build/docs/previews#which-branch-is-live). A default branch with another name gets a preview: rename it to
+  `main`, or push to `main`, to go live.
 - Other branches get a preview at `https://<repo>--<branch>.flowstack.build`. Long branch
   names are shortened, so take the address from the deploy.
 - Deleting a branch removes its preview, once this workflow file is on your
@@ -52,8 +53,9 @@ jobs:
 The deployed URL appears in the job summary and as the step output `url`, which is
 empty when a run removes a preview.
 
-The first deploy to a new address waits until the address works, which usually takes 15 to 40
-seconds. Later deploys do not wait.
+A deploy ends once visitors get the new version, or after waiting a minute for that. An update of the live app
+takes about half a minute longer than one of a preview, so that no visitor gets a page without its scripts.
+[After a deploy](https://flowstack.build/docs/previews#after-a-deploy) says how long earlier files stay public.
 
 ## Bringing an existing app
 
@@ -68,23 +70,25 @@ running. Flowstack serves your built static files, runs the routes in `api/`, an
 - A page and its server in two folders, such as `frontend/` and `backend/`, work if the page asks its own address, such as
   `/api/prices`, and the two [name each other](#which-server-runs).
 - Next.js works as it is. A version older than 15.5.31 or 16.5.2 has known security holes, so the deploy builds it with one of
-  these, and warns until the app has the newer version itself. From 14 to 15 is a new major version: look at each page. If the
+  these, and warns until the app has the newer version itself. A static app with a line `output: 'export'` keeps its version. From 14 to 15 is a new major version: look at each page. If the
   build then fails, `npx @next/codemod upgrade` changes the code that needs it.
 - Astro pages that need a server need `astro add cloudflare`.
 - React Router and TanStack Start normally work as they are. An app with its own server, such as
   Express, must drop it.
 - SvelteKit with Yarn needs `yarn add --dev @sveltejs/adapter-cloudflare wrangler`.
-- A monorepo works as it is if one folder has a page and the root has neither an app nor a build script. Otherwise set
-  `working-directory` to the app's folder.
+- A monorepo works as it is if one folder has a page and the root has neither an app nor a build script. If the deploy
+  finds no page, it fails, and names the folder that has one and the lines to add to the workflow file, such as `working-directory`.
 - A page built for a folder on GitHub Pages, such as `/prices/`, is at `/prices/` here too, and the home address leads there.
   Remove `base`, `basePath` or `homepage` to have it at the home address.
 - Routes from Vercel, and Express apps in `api/`, [work as they are](#routes-from-vercel-and-express).
 - Cron jobs in `vercel.json` [run here too](#scheduled-jobs).
 - Set variables again: `FLOWSTACK_ENV_NAME` for routes and the app's server, and the plain name,
-  such as `VITE_API_URL`, for the build. The deploy names those that the code reads and nothing sets. If the build of a
-  framework with a server fails because it needs a server's variable, a placeholder under the plain name is mostly enough.
+  such as `VITE_API_URL`, for the build. The deploy names those that the code reads and nothing sets. If the build
+  fails because it needs a server's variable, [set a placeholder under the plain name](https://flowstack.build/docs/variables#values-for-the-build),
+  for a database an address in the usual form.
 - The deploy warns if the page asks for data that nothing here answers: addresses that only the development server passes on,
-  requests to `/api/...` in an app without code for a server, and addresses on `localhost`. If a server of the repository
+  requests to `/api/...` in an app without code for a server, and addresses on `localhost`. It also names a server for your own Cloudflare
+  account (`main` in the Wrangler settings, or `_worker.js`), which does not run here. If a server of the repository
   [answers there](#which-server-runs), the warning says why it does not run here, and which line to change.
 - `rewrites`, `redirects` and `headers` in `vercel.json` [work here too](#rules-in-verceljson). Its older
   `routes` have no effect, and `vercel.ts` is not read.
@@ -111,9 +115,11 @@ and the app's server."
   [time in `cf`](#fetch-packages-and-caches).
 - Browsers never get a lifetime that is meant for a shared cache: `s-maxage` without `max-age` becomes
   `public, max-age=0, must-revalidate`, as on Vercel.
-- For about a minute after a deploy, some requests can still get the previous version.
-- An exchange may refuse a call from the server now and then, because many Cloudflare customers share
-  its IP addresses. Try once more when you get status 429, or load prices in the browser.
+- For up to two minutes after a deploy, some requests can still get the previous version.
+- Some exchanges limit calls from the server, and Binance and Bitget refuse all of them. The deploy names the
+  files that ask one of these two. See [which exchanges answer](https://flowstack.build/docs/api-routes#which-exchanges-answer-a-server-here).
+- A request can compute for 2 seconds. Waiting for `fetch()` or a database does not count. After that the visitor gets an
+  error, and [the log](#the-apps-log) says why.
 - [Databases](#databases) over the network work.
 - Compiled packages such as `better-sqlite3` and `sharp` do not work, and code cannot read files of
   the repository while it runs. Import them instead. The log warns about most cases.
@@ -148,7 +154,6 @@ Next.js:
   them has a lifetime or parameters.
 - `next/image` sends the original image.
 - The `edge` runtime does not work. A route that asks for it fails the deploy, which names the file.
-- A page that needs much computing time can fail with Cloudflare's error 1102.
 
 ## Apps with their own server
 
@@ -161,6 +166,9 @@ The log then says "The start script runs a server of the app's own", with the na
   `node dist/index.js`, the action takes its source from the `esbuild` command or the `entryPoints` of the build script, and bundles it again.
 - **What stays as it was:** an app with a page that already deploys and routes in `api/`, and a server that only sends the page. If the
   server of an app whose page already deployed cannot run, the page still deploys, with a warning. Any other app fails with the reason.
+- **Routes that anyone could trade with** get a warning, and the server still runs. The log names those that it finds without a check of who asks.
+  It can miss some, so [look through all routes yourself](https://flowstack.build/docs/own-server#protect-your-routes).
+- **A server in a folder with its own `package.json`,** such as `server/`, gets the packages of that file installed if they are missing.
 - `output-dir` turns the server off, unless the input `server` names it. For a server that no `start` script next to the page runs, see [which server runs](#which-server-runs).
 - **The page comes from Cloudflare's CDN** without running the server. So `express.static()` and `res.sendFile()` only answer what is left, such as
   `index.html` for a link into the app. **Files are public:** a login in the server does not protect them, which the log says if it finds one, and headers from `helmet` or `cors` do not reach them.
@@ -206,7 +214,7 @@ a name that says nothing passes it. So look at the routes of your server before 
 meant to stay on your computer. The log names the file, the line and what to write there, for example
 `(import.meta.env.PROD ? '' : 'http://localhost:3001')`, which works on your computer too. The next deploy then finds the server.
 
-What holds for the server of `npm start` holds here too: a [password before the page](#apps-with-their-own-server) refuses the deploy, a database in a file does not run,
+What holds for the server of `npm start` holds here too: a [password before the page](#what-works) refuses the deploy if the server sends the page, a database in a file does not run,
 and the code of the server is never public. A folder with a `package.json` of its own that lies among the files of the page stays private as a whole.
 If such a server cannot be installed or bundled, the page still deploys, with a warning. With `server` in the workflow file, the deploy fails instead.
 
@@ -225,9 +233,8 @@ Not looked for: servers next to a framework that brings its own, such as Next.js
 | `EventSource` streams, and work after the answer | The work can go on for 20 seconds |
 
 
-**Data in memory gets lost. This is the most dangerous difference for a trading app.** A server runs in many copies at once: 40 requests to a
-test app were answered by 13 copies. An order in a `Map`, an array or `MemStorage` is there for one request and missing for the next, without
-any error. Keep orders, positions, balances and users in a database. The log names the files and the variables that look like such data, but it cannot find all.
+**[Data in memory gets lost](https://flowstack.build/docs/own-server#do-not-keep-data-in-memory), without any error. This is the most dangerous difference for a trading app.**
+Keep orders, positions, balances and users in a database. The log names variables that look like such data, but it cannot find all.
 
 | Does not work | What happens | Instead |
 | --- | --- | --- |
@@ -241,7 +248,7 @@ any error. Keep orders, positions, balances and users in a database. The log nam
 | Compiled packages: `bcrypt`, `sharp` | Warning. Only what uses them fails | `bcryptjs` |
 | `better-sqlite3`, `sqlite3`, `lowdb` | **Refused**, because all data would be lost | Postgres |
 | `app.use(requireLogin, express.static(…))`, or another check before files of the page | Warning. Anyone can open these files | A route that checks the visitor and sends the data |
-| A password before the page: `express-basic-auth`, `http-auth`, `hono/basic-auth` and similar | **Refused**, because the page would be public | Protect the routes only |
+| A password before the page: `express-basic-auth`, `http-auth`, `hono/basic-auth` and similar | **Refused** if `npm start` runs the server or the server sends the page, because the page would be public. This also holds if `output-dir` is set. A server in another folder that only answers requests for data runs, and keeps its password | Protect the routes only |
 | Fastify, `@hono/node-server` | **Refused**, because they do not work on Cloudflare in this form | Express, or Hono in `api/` |
 
 - **A route that throws without `next(error)`** in Express 4 answers HTTP 500 here. In Node it would never answer, or end the whole process.
@@ -256,7 +263,8 @@ the server of a framework alike.
 
 **Write the code as for Node: one client or pool for the whole app, outside of the routes.** On Cloudflare a connection belongs to the request
 that opened it, and any other request that uses it never gets an answer. So the deploy changes the packages below, and only them: each request gets
-connections of its own behind the one object of the app, at most five, or three for each server of MongoDB. They close by themselves soon after they were used.
+connections of its own behind the one object of the app, at most five, or three for each server of MongoDB. They close by themselves soon after they were used,
+but never in a transaction.
 
 | Package | Works | Notes |
 | --- | --- | --- |
@@ -271,7 +279,13 @@ connections of its own behind the one object of the app, at most five, or three 
 | `better-sqlite3`, `sqlite3`, `lowdb` | No | They keep data in a file, and there is no disk |
 
 - **Every request connects anew,** which takes a few round trips to the database. Routes run in Tokyo, so a database there answers fastest.
-  A pooler in front of it, as Neon and Supabase have, keeps many visitors from using up its connections.
+- **Use the address of a connection pooler,** because [many visitors at once](https://flowstack.build/docs/databases#many-visitors-at-once) can use up all connections: a limit
+  such as `max: 10` counts for each request alone. With Supabase, take the "Transaction pooler". The package `postgres` then needs `prepare: false`. The deploy warns if no address looks like that of a pooler.
+- **What belongs to one connection ends with it:** a lock of `pg_advisory_lock` or `GET_LOCK`, a temporary table, or what `SET` changed. Do such work in a
+  transaction, with `pg_advisory_xact_lock` for a lock, or take a client with `pool.connect()`, which stays open until `release()`. Use one of these in place of `pool.query('BEGIN')` too.
+- **What an app sets for its one client while it loads counts for all requests,** such as `SET`, `USE` or `select(1)`, but not through a pool. What a request sets
+  counts only for that request. If the database refuses a `USE`, `select()`, role, `search_path` or schema, what the request asks of this client fails with the reason. An option of the client is
+  better, such as `options: '-c search_path=paper'` for `pg`, `database` for `mysql2` and `redis`, and `db` for `ioredis`.
 - **Tried on December 24, 2026:** against distant public databases with `pg` 8.23, `postgres` 3.4, `drizzle-orm` 0.45, `knex` 3.3, `@prisma/client` 7.10 and
   `mysql2` 3.27. Only against local servers, made slow, with `kysely` 0.29, `typeorm` 1.1, `sequelize` 6.37, `mongodb` 7.10, `mongoose` 9.13,
   `ioredis` 5.11, `redis` 5.12 and `@prisma/client` 6.19. Only against stand-ins for their HTTP and WebSocket interfaces with
@@ -356,15 +370,17 @@ An app with a `netlify.toml` or a folder `netlify/functions` deploys with the sa
   So is a redirect with `Role=` and `force = true` in front of files that exist.
 - Functions cannot read files of the repository while they run. Import them instead.
 
-## Sizes
+## Limits
 
-An app can have 100 MB and 20,000 files once built, no file larger than 25 MiB (26.2 MB), and 25 MiB of code. The deploy names what is too large before it sends anything.
+[All limits](https://flowstack.build/docs/limits): the size of an app, live apps, previews and deploys of an account, computing time and variables.
+The deploy names what is too large before it sends anything.
 
 ## What it detects
 
 - Package manager from your lockfile (Yarn, pnpm, npm or Bun), then runs your
   `build` script if there is one. If the lockfile does not fit `package.json`, such as after a change by an AI tool, it
-  installs what `package.json` says, with a warning.
+  installs what `package.json` says, with a warning. An installation or a build that fails because pnpm or Bun is missing, or `PORT` and `BASE_PATH` for
+  Replit's template, gets one more try. That runs all steps of the build again, also one that changes a database, and a notice says how to avoid it.
 - The server that your framework built, if there is one.
 - Output folder of a static app: Vite, Astro and Vue CLI `dist`, Next.js `out`, SvelteKit and
   Create React App `build`, React Router `build/client`, TanStack Start `dist/client`, Nuxt `.output/public`, a `public` folder,
@@ -391,6 +407,8 @@ An app can have 100 MB and 20,000 files once built, no file larger than 25 MiB (
 - Work goes on after the answer, but not for as long as in Node: 20 more seconds, and at most about 30 after the visitor left.
   Longer work can stop in the middle, so store that you send an order before you send it, not only its result.
 - `fetch()` sends `User-Agent: node`, as Node does, unless your code sets one. Some APIs answer 403 without it.
+- `fetch()` follows redirects as Node does: 20 at most, and `Authorization` and `Cookie` do not go to another origin. A redirect that asks again for
+  a body that was a stream fails, and so does an address with a user name or password.
 - `axios`, `cross-fetch`, `form-data`, `iconv-lite`, `node-fetch` and `stripe` work in routes as they do in Node,
   including `stripe.webhooks.constructEvent()` and answers as a `Buffer`. `undici` does not run: use `fetch()`.
 - Node's modules come before packages of the same name, as in Node: `buffer` is Node's own, also if the npm package
@@ -412,60 +430,25 @@ An app can have 100 MB and 20,000 files once built, no file larger than 25 MiB (
 
 ## Redirects and headers
 
-Put a file called `_redirects` or `_headers` where your build copies it to the root of the static
-output: usually `public/`, or `static/` in SvelteKit. Neither file is served.
+Write them in `vercel.json`, or in files called `_redirects` and `_headers` where your build copies them to the root of the
+static output: usually `public/`, or `static/` in SvelteKit. [Redirects and headers](https://flowstack.build/docs/redirects) has an example of each, and
+what to know about caching.
 
-```txt
-# _redirects: from, to, status (302 if left out)
-/old /new 301
-/coin/* /coin 200
-```
-
-```txt
-# _headers
-/*
-  X-Frame-Options: DENY
-```
-
-The syntax and limits are Cloudflare's, for
-[redirects](https://developers.cloudflare.com/workers/static-assets/redirects/) and
-[headers](https://developers.cloudflare.com/workers/static-assets/headers/).
-
-- An invalid rule fails the deploy, and your live version stays. The log names the line. Typical
+- An invalid rule in `_redirects` or `_headers` fails the deploy, and your live version stays. The log names the line. Typical
   causes are `301!`, conditions such as `Country=us`, status 404, and a 200 rule to another host.
 - A redirect also applies where a file exists.
 - `/* /index.html 200` works: files are still served, and every other address gets your home page.
 - Both files apply to static files only. A route in `api/` sets its own headers, and a 200 rule
   cannot call one: use a [rewrite in `vercel.json`](#rules-in-verceljson) for that.
-- Do not set a long `max-age` or `immutable` for a whole folder such as `/assets/*`. The rule also
-  applies to the answer for a missing file, so a visitor could keep a wrong page in place of a
-  script.
 
 ### Rules in vercel.json
 
 `rewrites`, `redirects` and `headers` in `vercel.json`, next to `package.json`, work as
-[on Vercel](https://vercel.com/docs/project-configuration/vercel-json): redirects come first, then files and
-routes, then the first rewrite that matches.
+[on Vercel](https://vercel.com/docs/project-configuration/vercel-json). [The docs](https://flowstack.build/docs/redirects) have the order of the rules, and
+what a rewrite to a route or to another host does.
 
-```json
-{
-  "redirects": [{ "source": "/old/:id", "destination": "/coins/:id" }],
-  "headers": [{ "source": "/(.*)", "headers": [{ "key": "X-Frame-Options", "value": "DENY" }] }],
-  "rewrites": [
-    { "source": "/exchange/:path*", "destination": "https://api.example.com/:path*" },
-    { "source": "/(.*)", "destination": "/api" }
-  ]
-}
-```
-
-- A rewrite to a route keeps the address. With the last rule above, an Express app in `api/index.js` gets every
-  address that no file has.
-- A rewrite to another host passes on the method, body, query and headers, also cookies, and streams the answer.
-  Nothing is cached, and your variables are never sent. If the request needs a key, use a route. The host must be
-  fixed, and not one on `flowstack.build`.
-- Headers also apply to routes and to pages of your app's server. What a route sets itself wins, and among
-  rules the last one wins.
-- Your own `_redirects` and `_headers` win over `vercel.json`.
+- The host of a rewrite must be fixed, and not one on `flowstack.build`. Its answer is streamed, and nothing is cached.
+- Headers also apply to pages of your app's server. Among rules the last one wins.
 - With a page `stock.html`, a rewrite for `/stock` never applies, because pages are served without `.html`.
 - A redirect whose destination has a query drops the visitor's own query.
 - An error never gets the long cache time of a rule.
@@ -490,19 +473,13 @@ Store the value first, with `gh secret set DATA_API_KEY`. The route reads it as
 `env.DATA_API_KEY`.
 
 - Only `api/` routes and the app's server can read these. Never put a key in page code, which is public.
-- Your app is public, so anyone can call a route that uses a paid key. Let the route
-  make only the requests your app needs, and set a spending limit at the provider.
 - Never store a trader's exchange keys here.
-- Every deploy sends the full list. A changed secret, or a line you remove, takes effect
-  with the next deploy.
+- Anyone can call a route that uses a paid key. Set a spending limit at the provider.
 - The deploy warns about a variable that your code needs and the workflow does not set. A default, such as
-  `env.LIMIT ?? 10`, or a check, such as `if (env.DEBUG)`, gives no warning.
-- An empty value fails the deploy, because that is what GitHub gives for a secret that
-  does not exist. Dependabot's branches cannot read your secrets, so their deploys fail.
-- Names use letters, numbers and underscores, and start with a letter. `ASSETS` is
-  reserved. An app can have 64 variables of up to 5 KB each.
-- The action logs the names, never the values. GitHub masks secrets in the log, but
-  prints a value that you write directly in the workflow file.
+  `env.LIMIT ?? 10`, or a check, such as `if (env.DEBUG)`, gives no warning. A default on `localhost` does, unless it is the address of the app itself.
+- Dependabot's branches cannot read your secrets, so their deploys fail.
+
+[Variables and keys](https://flowstack.build/docs/variables#good-to-know) has the rest: names, sizes, and how to change or remove a value.
 
 ## The app's log
 
@@ -511,13 +488,12 @@ The Flowstack CLI reads it, with `flowstack logs` in the app's folder. Install i
 
 - **Only people who can write to the repository can read it.** For that, the CLI creates a branch called `flowstack-logs-…` about twice a day, and deletes it seconds later. Its run deploys nothing.
   Other workflows and hosts that react to every branch see it too.
-- Each kind of error is kept once, with its count, first and last time and commit. Of other requests that log something, the last 200 are kept. An answer with HTTP 5xx is noted even if the app logged nothing.
+- [It has limits](https://flowstack.build/docs/app-errors#read-the-log), so lines can be missing, also from an app that logs little. Each kind of error is shown once, with its count. An answer with HTTP 5xx is noted even if the app logged nothing.
 - Of a request, the log has the method, path and status, and nothing else that the visitor sent, unless the app logs it. Do not log personal data.
 - **Values of variables are hidden** if they have 8 characters or more, and so are the headers `authorization`, `cookie` and `set-cookie`, and what follows `Bearer` or `Basic`. This recognizes only the whole value: never log a key on purpose.
 - **Stack traces name the app's own files and lines,** such as `api/prices.ts:12`, and of a package only the file. For this, the app's Worker holds a table with names of files and line numbers,
   but no code. Nobody can load it from the app's address, and a visitor of the live app sees no stack at all. Of a server that a framework built, the files are those of the build.
 - Every run of a [scheduled job](#scheduled-jobs) is counted, also one that logged nothing.
-- At most 50 lines of 2,000 characters per request, and about 30 requests a minute with errors and 30 with other lines. An app that logs more loses the rest, and its log says so.
 - Lines appear a few seconds after the answer. Those of a WebSocket, or of a stream that is filled while the visitor reads it, wait for the next request and can get lost.
 - When a request uses up its CPU time or memory, the log says that it stopped, but not what it logged before.
 - The visitor never waits for the log. If it cannot be reached, the lines are lost and the app goes on.
@@ -561,7 +537,7 @@ All optional.
 |---|---|---|
 | `build-command` | your `build` script | your build command is something else |
 | `output-dir` | detected | detection picks the wrong folder |
-| `working-directory` | detected | several folders have an app, or detection picks the wrong one |
+| `working-directory` | detected | several folders have an app, or the deploy asks for it |
 | `server` | detected | the deploy leaves out the page's own Node.js server: name the file that starts it, relative to the repository, such as `backend/server.js`. `none` runs no server. See [which server runs](#which-server-runs) |
 | `github-token` | the workflow's token | you want another token to read which branch is the default |
 | `api-url` | `https://api.flowstack.build` | you are testing against another deploy API |
