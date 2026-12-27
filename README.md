@@ -276,10 +276,33 @@ connections of its own behind the one object of the app, at most five, or three 
   `mysql2` 3.27. Only against local servers, made slow, with `kysely` 0.29, `typeorm` 1.1, `sequelize` 6.37, `mongodb` 7.10, `mongoose` 9.13,
   `ioredis` 5.11, `redis` 5.12 and `@prisma/client` 6.19. Only against stand-ins for their HTTP and WebSocket interfaces with
   `@neondatabase/serverless` 1.2, `@vercel/postgres` 0.10, `@upstash/redis` 1.41 and `@supabase/supabase-js` 2.121.
-- **Cloudflare checks the certificate of an encrypted connection,** and only accepts one of a public authority. `rejectUnauthorized: false`
-  changes nothing. Neon and MongoDB Atlas have such certificates. Supabase, Amazon RDS, Heroku and others sign their own, so with `ssl` or
-  `sslmode=require` every query fails, and the error says why. The ways out: `@supabase/supabase-js` for Supabase, which uses HTTPS, or a
-  database with a public certificate. Without `ssl` some of them let an app in, but then its password and data travel unprotected.
+- **Certificates are checked as in Node.** Cloudflare itself only connects to a database whose certificate comes from a public authority, such as
+  Neon and MongoDB Atlas. Supabase, Amazon RDS, Heroku and others sign their own. For them the deploy adds TLS that runs in the app, with the
+  cryptography of Workers. It starts by itself if the app gives an authority or switches the check off:
+
+  | Setting | Here and in Node |
+  | --- | --- |
+  | `ssl: { ca }` | **The safe way.** Connects if this authority signed the certificate, the name fits and it has not expired. Supabase and Amazon offer the file. With `pg`, remove `sslmode` from the address, because it overrides the option `ssl` |
+  | `ssl: true`, `ssl: {}`, `sslmode=require` or `verify-full` of `pg`, and so of Prisma and Drizzle with it | Only a public authority counts, so Supabase, Amazon RDS and Heroku fail |
+  | `ssl: { rejectUnauthorized: false }`, `sslmode=no-verify` of `pg`, `ssl: 'require'` or `sslmode=require` of `postgres` | Encrypts, but does not check who answers. Somebody in between can read and change everything, also the password. Only for a database whose provider gives no file for `ca` |
+  | No `ssl` | Nothing is encrypted, and some databases refuse that |
+
+  The same holds for `mysql2` with `ssl`, and for `ioredis` and `redis` with TLS. `ca` takes the text of the file, so put that in a variable.
+  - **A setting that would keep a server out, and cannot be followed, stops the connection** with the error `ERR_TLS_OPTION`, which says what to do:
+    `crl`, and `checkServerIdentity` or another `servername` without `ca`. For a public certificate, `ca` is the root of its authority.
+  - **These are overlooked:** `minVersion: 'TLSv1.3'` without `ca`, where Cloudflare also accepts TLS 1.2, and `tls.DEFAULT_MIN_VERSION`, `ciphers`, `maxVersion`,
+    `sigalgs` and `ecdhCurve`. With TLS of its own, the app only offers TLS 1.3 and 1.2 with AES-GCM and a new key for each connection.
+  - **Write the option into a plain object.** `knex`, `sequelize`, `typeorm`, `mongoose` and `@prisma/adapter-mariadb` overlook most settings that an object only
+    has from its class or prototype, in Node too. Without `ssl`, the password goes out in plain text. The drivers
+    themselves see here what they see in Node, and also an `ssl` or `tls` that checks the server where they would overlook it.
+  - **Settings outside of the options count when a request first uses the client,** such as `PGSSLMODE` or `pg.defaults.ssl`, and not when the app makes it. Do not remove them.
+  - **Changes to a client's connection settings before the first request count here,** such as `redis.options.tls = { ca }`, also where Node would have connected without them.
+  - By IP address, `postgres` 3.4 and `mysql2` with `verifyIdentity` compare the certificate with that address, where Node takes `localhost`.
+  - It cannot show the database a certificate of the app (`ssl: { cert, key }`), and takes no authority from `NODE_EXTRA_CA_CERTS` or `sslrootcert`.
+    It refuses an authority that may only sign for certain names, and a `TRUSTED CERTIFICATE` of OpenSSL.
+    `sslnegotiation=direct` of `pg` and `postgres` does not work.
+  - The build of `postgres` for Node.js, which some frameworks bundle, needs `ca` also for a public certificate.
+  - Such a connection takes about 1 ms of CPU time more to open, and 2 to 3 ms for each MB that it reads.
 - If a new version of a package is built in another way, the log says that Flowstack does not know it.
 
 ## Routes from Vercel and Express
@@ -333,6 +356,10 @@ An app with a `netlify.toml` or a folder `netlify/functions` deploys with the sa
   So is a redirect with `Role=` and `force = true` in front of files that exist.
 - Functions cannot read files of the repository while they run. Import them instead.
 
+## Sizes
+
+An app can have 100 MB and 20,000 files once built, no file larger than 25 MiB (26.2 MB), and 25 MiB of code. The deploy names what is too large before it sends anything.
+
 ## What it detects
 
 - Package manager from your lockfile (Yarn, pnpm, npm or Bun), then runs your
@@ -375,7 +402,7 @@ An app with a `netlify.toml` or a folder `netlify/functions` deploys with the sa
   with the same headers.
 - `caches.default` and `caches.open()` work in routes. In a server they hold nothing.
 - The caches of an app start empty after each deploy.
-- **One request can send only a limited number of requests to other servers:** 50 today (December 2026). All later ones fail with
+- **One request can send only a limited number of requests to other servers:** 10,000 (December 2026). All later ones fail with
   `Too many subrequests`. Redirects, connections to databases and `caches` count too. This is
   [Cloudflare's limit](https://developers.cloudflare.com/workers/platform/limits/#subrequests), and it does not exist on your computer. The app's log says when a
   request reached it, also if the app catches the errors. Ask for several items at once, such as all prices in one request.
@@ -480,7 +507,7 @@ Store the value first, with `gh secret set DATA_API_KEY`. The route reads it as
 ## The app's log
 
 What routes, an app's [server](#apps-with-a-server) and scheduled jobs write with `console` is kept for seven days, and so is the reason of every crash. This needs no setup.
-The Flowstack CLI reads it, with `flowstack logs` in the app's folder. The CLI is not on npm yet.
+The Flowstack CLI reads it, with `flowstack logs` in the app's folder. Install it with `npm install -g @flowstack-build/cli`.
 
 - **Only people who can write to the repository can read it.** For that, the CLI creates a branch called `flowstack-logs-…` about twice a day, and deletes it seconds later. Its run deploys nothing.
   Other workflows and hosts that react to every branch see it too.
@@ -490,7 +517,7 @@ The Flowstack CLI reads it, with `flowstack logs` in the app's folder. The CLI i
 - **Stack traces name the app's own files and lines,** such as `api/prices.ts:12`, and of a package only the file. For this, the app's Worker holds a table with names of files and line numbers,
   but no code. Nobody can load it from the app's address, and a visitor of the live app sees no stack at all. Of a server that a framework built, the files are those of the build.
 - Every run of a [scheduled job](#scheduled-jobs) is counted, also one that logged nothing.
-- At most 50 lines of 2,000 characters per request, and about 5 requests a minute with errors and 5 with other lines. An app that logs more loses the rest, and its log says so.
+- At most 50 lines of 2,000 characters per request, and about 30 requests a minute with errors and 30 with other lines. An app that logs more loses the rest, and its log says so.
 - Lines appear a few seconds after the answer. Those of a WebSocket, or of a stream that is filled while the visitor reads it, wait for the next request and can get lost.
 - When a request uses up its CPU time or memory, the log says that it stopped, but not what it logged before.
 - The visitor never waits for the log. If it cannot be reached, the lines are lost and the app goes on.
