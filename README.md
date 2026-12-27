@@ -481,6 +481,17 @@ Store the value first, with `gh secret set DATA_API_KEY`. The route reads it as
 
 [Variables and keys](https://flowstack.build/docs/variables#good-to-know) has the rest: names, sizes, and how to change or remove a value.
 
+## Secrets in the page
+
+Before anything goes online, the deploy searches the files that everyone could open for your app's secrets. If it finds
+one, it fails, and names the variable and the file, never the value. [If a secret is in the
+page](https://flowstack.build/docs/variables#if-a-secret-is-in-the-page) says what to do.
+
+- It knows the values of your variables and `.env` files, and finds the keys of wallets and of many services in the code too.
+- Addresses, anon and publishable keys, and most keys under a name such as `VITE_` pass.
+- If everyone may have a value that it stops, name its variable in `public-variables`. That never allows a private key or a seed phrase.
+- It does not find every secret. Never put one into page code.
+
 ## The app's log
 
 What routes, an app's [server](#apps-with-a-server) and scheduled jobs write with `console` is kept for seven days, and so is the reason of every crash. This needs no setup.
@@ -539,6 +550,7 @@ All optional.
 | `output-dir` | detected | detection picks the wrong folder |
 | `working-directory` | detected | several folders have an app, or the deploy asks for it |
 | `server` | detected | the deploy leaves out the page's own Node.js server: name the file that starts it, relative to the repository, such as `backend/server.js`. `none` runs no server. See [which server runs](#which-server-runs) |
+| `public-variables` | none | the deploy stops for a value that everyone may have: names of variables, separated by commas. See [secrets in the page](#secrets-in-the-page) |
 | `github-token` | the workflow's token | you want another token to read which branch is the default |
 | `api-url` | `https://api.flowstack.build` | you are testing against another deploy API |
 

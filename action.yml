@@ -18,6 +18,9 @@ inputs:
   server:
     description: File that starts the Node.js server of the page, relative to the repository, such as backend/server.js, or "none" to run no server. Defaults to the server that the start script runs, or the only one that the page asks for its data.
     required: false
+  public-variables:
+    description: Names of variables, separated by commas, whose values may be in the public files although they look like secrets. Never allows a private key or a seed phrase.
+    required: false
   github-token:
     description: Reads which branch is the repository's default. The workflow's own token is enough.
     required: false
