@@ -5,6 +5,9 @@ inputs:
   build-command:
     description: Build command; defaults to the detected package manager's build script, if present.
     required: false
+  migrate-command:
+    description: Command that changes the database, such as "prisma migrate deploy". Runs in the app directory after the build, before the app goes live, with the variables of the app. Previews do not run it.
+    required: false
   output-dir:
     description: Static output directory, relative to working-directory; defaults to framework detection.
     required: false
