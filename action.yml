@@ -24,6 +24,9 @@ inputs:
   public-variables:
     description: Names of variables, separated by commas, whose values may be in the public files although they look like secrets. Never allows a private key or a seed phrase.
     required: false
+  public-files:
+    description: Scripts (.js or .mjs) in the folder of the page that everyone may read although the app's server uses them too, because the page loads them. One exact path per line, relative to the repository. No folders and no patterns.
+    required: false
   github-token:
     description: Reads which branch is the repository's default. The workflow's own token is enough.
     required: false
