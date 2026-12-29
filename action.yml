@@ -5,6 +5,10 @@ inputs:
   build-command:
     description: Build command; defaults to the detected package manager's build script, if present.
     required: false
+  values:
+    description: The repository's secret FLOWSTACK_VALUES, which has all keys and settings of the app as lines NAME=value. The build gets those for the page, such as VITE_API_URL, and the app's server gets those that its code names. The deploy stops for keys of an exchange, private keys and seed phrases.
+    required: false
+    default: not in the workflow file
   migrate-command:
     description: Command that changes the database, such as "prisma migrate deploy". Runs in the app directory after the build, before the app goes live, with the variables of the app. Previews do not run it.
     required: false
