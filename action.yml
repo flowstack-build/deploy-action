@@ -25,6 +25,9 @@ inputs:
   server:
     description: File that starts the Node.js server of the page, relative to the repository, such as backend/server.js, or "none" to run no server. Defaults to the server that the start script runs, or the only one that the page asks for its data.
     required: false
+  stay-on:
+    description: Set to true to keep the app's own server on without visitors, for a bot or alerts. Only for the live app. There are few places, one for each GitHub account.
+    required: false
   public-variables:
     description: Names of variables, separated by commas, whose values may be in the public files although they look like secrets. Never allows a private key or a seed phrase.
     required: false
